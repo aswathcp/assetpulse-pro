@@ -34,21 +34,37 @@ jobs:
   build-android:
     needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - name: Build Universal APK
-        run: flutter build apk --release
+      - name: Build Universal APK (with network retry)
+        run: |
+          for i in 1 2; do
+            flutter build apk --release && break || {
+              echo "Android universal build attempt $i failed, retrying in 15s..."
+              sleep 15
+              [ "$i" -eq 2 ] && exit 1
+            }
+          done
       - name: Build Split-per-ABI APKs (arm64-v8a, armeabi-v7a, x86_64)
-        run: flutter build apk --release --split-per-abi
+        run: |
+          for i in 1 2; do
+            flutter build apk --release --split-per-abi && break || {
+              echo "Android split-per-abi build attempt $i failed, retrying in 15s..."
+              sleep 15
+              [ "$i" -eq 2 ] && exit 1
+            }
+          done
       - name: Collect APKs
         run: |
           mkdir -p out
@@ -66,6 +82,7 @@ jobs:
   build-web:
     needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -86,6 +103,7 @@ jobs:
   build-linux-x64:
     needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux dependencies
@@ -111,8 +129,14 @@ jobs:
 
   build-windows-x64:
     needs: prepare
-    runs-on: windows-latest
+    runs-on: windows-2022
+    timeout-minutes: 35
     steps:
+      - name: Enable long paths for Firebase C++ SDK
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -PropertyType DWORD -Force | Out-Null
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
@@ -120,7 +144,8 @@ jobs:
           cache: true
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
-      - run: flutter build windows --release
+      - name: Build Windows x64 Release
+        run: flutter build windows --release
       - name: Package Windows x64 Build
         shell: pwsh
         run: |
@@ -133,7 +158,8 @@ jobs:
 
   build-macos:
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -155,7 +181,8 @@ jobs:
 
   build-ios:
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -184,7 +211,7 @@ jobs:
       - build-windows-x64
       - build-macos
       - build-ios
-    if: always() && (needs.build-android.result == 'success' || needs.build-web.result == 'success')
+    if: always() && (needs.build-android.result == 'success' || needs.build-web.result == 'success' || needs.build-linux-x64.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
