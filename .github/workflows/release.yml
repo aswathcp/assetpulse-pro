@@ -45,13 +45,23 @@ jobs:
           channel: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release
-      - name: Rename APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk "AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-android.apk"
+      - name: Build Universal APK
+        run: flutter build apk --release
+      - name: Build Split-per-ABI APKs (arm64-v8a, armeabi-v7a, x86_64)
+        run: flutter build apk --release --split-per-abi
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          TAG="${{ needs.prepare.outputs.tag }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "out/AssetPulse-Pro-${TAG}-android-universal.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "out/AssetPulse-Pro-${TAG}-android-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "out/AssetPulse-Pro-${TAG}-android-armeabi-v7a.apk"
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk "out/AssetPulse-Pro-${TAG}-android-x86_64.apk"
+          ls -lh out/
       - uses: actions/upload-artifact@v4
         with:
-          name: android-apk
-          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-android.apk
+          name: android-apks
+          path: out/*.apk
 
   build-web:
     needs: prepare
@@ -73,7 +83,7 @@ jobs:
           name: web-bundle
           path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-web.zip
 
-  build-linux:
+  build-linux-x64:
     needs: prepare
     runs-on: ubuntu-latest
     steps:
@@ -89,17 +99,43 @@ jobs:
       - run: flutter config --enable-linux-desktop
       - run: flutter pub get
       - run: flutter build linux --release
-      - name: Package Linux Build
+      - name: Package Linux x64 Build
         run: |
           cd build/linux/x64/release/bundle
-          tar -czf "../../../../../AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux.tar.gz" .
+          tar -czf "../../../../../AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux-x64.tar.gz" .
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-bundle
-          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux.tar.gz
+          name: linux-x64-bundle
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux-x64.tar.gz
     continue-on-error: true
 
-  build-windows:
+  build-linux-arm64:
+    needs: prepare
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux ARM64 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter config --enable-linux-desktop
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - name: Package Linux ARM64 Build
+        run: |
+          cd build/linux/arm64/release/bundle
+          tar -czf "../../../../../AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux-arm64.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64-bundle
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux-arm64.tar.gz
+    continue-on-error: true
+
+  build-windows-x64:
     needs: prepare
     runs-on: windows-latest
     steps:
@@ -111,14 +147,14 @@ jobs:
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
       - run: flutter build windows --release
-      - name: Package Windows Build
+      - name: Package Windows x64 Build
         shell: pwsh
         run: |
-          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-windows.zip" -Force
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-windows-x64.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-bundle
-          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-windows.zip
+          name: windows-x64-bundle
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-windows-x64.zip
     continue-on-error: true
 
   build-macos:
@@ -170,8 +206,9 @@ jobs:
       - prepare
       - build-android
       - build-web
-      - build-linux
-      - build-windows
+      - build-linux-x64
+      - build-linux-arm64
+      - build-windows-x64
       - build-macos
       - build-ios
     if: always() && (needs.build-android.result == 'success' || needs.build-web.result == 'success')

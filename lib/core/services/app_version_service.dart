@@ -94,14 +94,22 @@ class GitHubReleaseInfo {
   }
 
   /// Picks the best downloadable asset for the current running platform.
-  GitHubReleaseAsset? selectAssetForCurrentPlatform() {
+  /// On Android, pass [androidAbi] (e.g. `arm64-v8a`, `armeabi-v7a`, `x86_64`)
+  /// to prefer a smaller split-per-ABI APK before falling back to a universal APK.
+  GitHubReleaseAsset? selectAssetForCurrentPlatform({String? androidAbi}) {
     if (kIsWeb || assets.isEmpty) return null;
 
     if (Platform.isAndroid) {
-      return _findFirstByExtensions(['.apk'], preferredKeywords: ['release', 'android', 'arm64', 'universal']);
+      final preferred = <String>[
+        if (androidAbi != null && androidAbi.isNotEmpty) androidAbi.toLowerCase(),
+        'universal',
+        'release',
+        'android',
+      ];
+      return _findFirstByExtensions(['.apk'], preferredKeywords: preferred);
     }
     if (Platform.isWindows) {
-      return _findFirstByExtensions(['.exe', '.msix', '.msi', '.zip'], preferredKeywords: ['windows', 'win', 'setup', 'installer']);
+      return _findFirstByExtensions(['.exe', '.msix', '.msi', '.zip'], preferredKeywords: ['windows', 'x64', 'win', 'setup', 'installer']);
     }
     if (Platform.isMacOS) {
       return _findFirstByExtensions(['.dmg', '.pkg', '.zip'], preferredKeywords: ['macos', 'mac', 'darwin', 'osx']);
@@ -276,7 +284,8 @@ class AppVersionService {
 
     final isSupported = AppVersion.isVersionSupported(installed, minRequired);
     final isUpdateAvailable = AppVersion.isNewerVersion(latestVersion, installed);
-    final recommendedAsset = githubRelease?.selectAssetForCurrentPlatform();
+    final androidAbi = (!kIsWeb && Platform.isAndroid) ? await _detectAndroidAbi() : null;
+    final recommendedAsset = githubRelease?.selectAssetForCurrentPlatform(androidAbi: androidAbi);
 
     final effectiveMessage = customMessage.isNotEmpty
         ? customMessage
@@ -299,6 +308,15 @@ class AppVersionService {
       recommendedAsset: recommendedAsset,
       checkError: checkError,
     );
+  }
+
+  static Future<String?> _detectAndroidAbi() async {
+    try {
+      final result = await Process.run('getprop', ['ro.product.cpu.abi']);
+      final abi = result.stdout.toString().trim();
+      if (abi.isNotEmpty) return abi;
+    } catch (_) {}
+    return null;
   }
 
   static Future<Map<String, dynamic>?> _fetchFirestoreVersionDoc() async {
