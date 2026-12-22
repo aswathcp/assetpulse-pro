@@ -1,0 +1,196 @@
+name: Multi-Platform Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.6.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: 'stable'
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk "AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-android.apk
+
+  build-web:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release
+      - name: Package Web Build
+        run: |
+          cd build/web
+          zip -r "../../AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-web.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-bundle
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-web.zip
+
+  build-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter config --enable-linux-desktop
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - name: Package Linux Build
+        run: |
+          cd build/linux/x64/release/bundle
+          tar -czf "../../../../../AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundle
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-linux.tar.gz
+    continue-on-error: true
+
+  build-windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Package Windows Build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-windows.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-bundle
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-windows.zip
+    continue-on-error: true
+
+  build-macos:
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get
+      - run: flutter build macos --release
+      - name: Package macOS Build
+        run: |
+          cd build/macos/Build/Products/Release
+          zip -r "../../../../../AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-macos.zip" "*.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-bundle
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-macos.zip
+    continue-on-error: true
+
+  build-ios:
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Package unsigned iOS archive
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -r "AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-ios-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: AssetPulse-Pro-${{ needs.prepare.outputs.tag }}-ios-unsigned.ipa
+    continue-on-error: true
+
+  release:
+    needs:
+      - prepare
+      - build-android
+      - build-web
+      - build-linux
+      - build-windows
+      - build-macos
+      - build-ios
+    if: always() && (needs.build-android.result == 'success' || needs.build-web.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: List release assets
+        run: ls -lh release-assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: AssetPulse Pro ${{ needs.prepare.outputs.tag }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: release-assets/*

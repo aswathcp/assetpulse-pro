@@ -20,6 +20,7 @@ import 'features/home/presentation/pages/splash_page.dart';
 import 'core/widgets/pulse_loading.dart';
 import 'core/widgets/glass_container.dart';
 import 'core/widgets/animated_gradient_background.dart';
+import 'core/widgets/update_available_dialog.dart';
 import 'core/services/biometric_service.dart';
 import 'core/services/hierarchy_service.dart';
 import 'features/auth/presentation/pages/app_lock_page.dart';
@@ -86,6 +87,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
   bool _isRejected = false;
   bool _isPendingApproval = false;
   bool _appLockLocked = true;
+  bool _hasPromptedOptionalUpdate = false;
   VersionCheckResult? _versionCheckResult;
   Map<String, dynamic>? _userProfile;
   StreamSubscription<User?>? _authSubscription;
@@ -175,7 +177,21 @@ class _AuthWrapperState extends State<AuthWrapper> {
         _isInitialLoading = false;
       });
       _startListeners();
+      _maybePromptOptionalUpdate(_versionCheckResult);
     }
+  }
+
+  Future<void> _maybePromptOptionalUpdate(VersionCheckResult? result) async {
+    if (result == null || !result.isSupported || !result.isUpdateAvailable) return;
+    if (_hasPromptedOptionalUpdate) return;
+    final dismissed = await AppVersionService.isOptionalUpdateDismissed(result.latestVersion);
+    if (dismissed || !mounted) return;
+    _hasPromptedOptionalUpdate = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        UpdateAvailableDialog.show(context, result, isForced: false);
+      }
+    });
   }
 
   void _startListeners() {

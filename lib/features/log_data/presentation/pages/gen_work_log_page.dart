@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_roles.dart';
@@ -13,6 +14,7 @@ import '../../../../core/widgets/pulse_loading.dart';
 import '../../../home/presentation/widgets/custom_app_bar.dart';
 import '../../data/models/general_work_log_model.dart';
 import '../../utils/whatsapp_log_parser.dart';
+import '../widgets/log_filter_sheet.dart';
 import 'add_gen_work_log_page.dart';
 
 class GenWorkLogPage extends StatefulWidget {
@@ -33,7 +35,9 @@ class GenWorkLogPage extends StatefulWidget {
   State<GenWorkLogPage> createState() => _GenWorkLogPageState();
 }
 
-class _GenWorkLogPageState extends State<GenWorkLogPage> {
+class _GenWorkLogPageState extends State<GenWorkLogPage> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   final FirestoreService _firestoreService = FirestoreService();
   final TextEditingController _searchController = TextEditingController();
 
@@ -45,15 +49,24 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
   bool _isUnitLocked = false;
   bool _isLoadingScope = false;
   String _userRole = '';
-  String _currentFilter = 'All'; // 'All', 'Completed', 'Pending'
   String _searchQuery = '';
+  LogFilterOptions _filters = const LogFilterOptions();
+  List<String> _availableEngineers = [];
+  List<String> _availableTechnicians = [];
+  List<String> _availableCategories = [];
+  List<String> _availableEquipments = [];
+  List<String> _availableSubAssets = [];
 
   @override
   void initState() {
     super.initState();
     _activePlant = widget.plantId;
     _activeUnit = widget.unitId;
-    _currentFilter = widget.listFilter ?? 'All';
+    if (widget.listFilter == 'Pending') {
+      _filters = _filters.copyWith(status: 'pending');
+    } else if (widget.listFilter == 'Completed' || widget.listFilter == 'Closed' || widget.listFilter == 'Resolved') {
+      _filters = _filters.copyWith(status: 'closed');
+    }
 
     if (widget.showAppBar && (_activePlant == null || _activeUnit == null)) {
       _loadScope();
@@ -67,11 +80,6 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
       setState(() {
         _activePlant = widget.plantId;
         _activeUnit = widget.unitId;
-      });
-    }
-    if (widget.listFilter != oldWidget.listFilter && widget.listFilter != null) {
-      setState(() {
-        _currentFilter = widget.listFilter!;
       });
     }
   }
@@ -200,6 +208,7 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     Widget content = AnimatedGradientBackground(
@@ -217,7 +226,9 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
               stream: _firestoreService.getGeneralWorkLogsStream(
                 plantId: _activePlant,
                 unitId: _activeUnit,
-                status: _currentFilter == 'All' ? null : _currentFilter,
+                status: _filters.status == null
+                    ? null
+                    : (_filters.status == 'closed' ? 'completed' : 'pending'),
               ),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
@@ -225,17 +236,92 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
                 }
 
                 var logs = snapshot.data ?? [];
+                _availableEngineers = logs
+                    .expand((l) => l.engineerNames.isNotEmpty ? l.engineerNames : l.team)
+                    .where((e) => e.trim().isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+                _availableTechnicians = logs
+                    .expand((l) => l.workmenNames)
+                    .where((w) => w.trim().isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+                _availableCategories = logs
+                    .expand((l) => l.equipmentWorks.isNotEmpty
+                        ? l.equipmentWorks.map((b) => b.category)
+                        : [l.category])
+                    .where((c) => c.trim().isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+                _availableEquipments = logs
+                    .expand((l) => [
+                          if (l.equipmentOrArea.trim().isNotEmpty) l.equipmentOrArea,
+                          ...l.equipmentWorks.map((b) => b.equipmentName),
+                        ])
+                    .where((e) => e.trim().isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+                _availableSubAssets = logs
+                    .expand((l) => l.equipmentWorks.map((b) => b.assetName ?? ''))
+                    .where((a) => a.trim().isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
 
                 // Filter by local search query if entered
                 if (_searchQuery.isNotEmpty) {
                   final q = _searchQuery.toLowerCase();
                   logs = logs.where((l) {
-                    final inTeam = l.team.any((t) => t.toLowerCase().contains(q));
-                    final inEquip = l.equipmentOrArea.toLowerCase().contains(q);
+                    final inTeam = l.team.any((t) => t.toLowerCase().contains(q)) ||
+                        l.engineerNames.any((e) => e.toLowerCase().contains(q)) ||
+                        l.workmenNames.any((w) => w.toLowerCase().contains(q));
+                    final inEquip = l.equipmentOrArea.toLowerCase().contains(q) ||
+                        l.equipmentWorks.any((b) => b.equipmentName.toLowerCase().contains(q));
                     final inItems = l.items.any((item) => item.toLowerCase().contains(q));
                     final inDesc = l.description.toLowerCase().contains(q);
-                    final inCategory = l.category.toLowerCase().contains(q);
+                    final inCategory = l.category.toLowerCase().contains(q) ||
+                        l.equipmentWorks.any((b) => b.category.toLowerCase().contains(q));
                     return inTeam || inEquip || inItems || inDesc || inCategory;
+                  }).toList();
+                }
+
+                // Filter by Date, Shift, Category, Engineer, and Workmen
+                if (!_filters.isEmpty) {
+                  logs = logs.where((l) {
+                    if (!_filters.matchesDate(l.date)) return false;
+                    if (_filters.shift != null && l.shift.name.toLowerCase() != _filters.shift) return false;
+                    if (_filters.category != null &&
+                        l.category != _filters.category &&
+                        !l.equipmentWorks.any((b) => b.category == _filters.category)) {
+                      return false;
+                    }
+                    if (_filters.engineer != null &&
+                        !l.engineerNames.contains(_filters.engineer) &&
+                        !l.team.contains(_filters.engineer)) {
+                      return false;
+                    }
+                    if (_filters.technician != null && !l.workmenNames.contains(_filters.technician)) {
+                      return false;
+                    }
+                    if (_filters.equipment != null &&
+                        l.equipmentOrArea != _filters.equipment &&
+                        !l.equipmentWorks.any((b) => b.equipmentName == _filters.equipment)) {
+                      return false;
+                    }
+                    if (_filters.subAsset != null &&
+                        !l.equipmentWorks.any((b) => b.assetName == _filters.subAsset)) {
+                      return false;
+                    }
+                    if (_filters.onlyWithFollowUp) {
+                      final hasLogFollowUp = l.pendingFollowUp != null && l.pendingFollowUp!.trim().isNotEmpty;
+                      final hasBlockFollowUp = l.equipmentWorks.any((b) => b.hasPending);
+                      if (!hasLogFollowUp && !hasBlockFollowUp) return false;
+                    }
+                    return true;
                   }).toList();
                 }
 
@@ -270,7 +356,10 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
                   itemCount: logs.length,
                   itemBuilder: (context, index) {
                     final log = logs[index];
-                    return _buildLogCard(context, log, isDark);
+                    return _buildLogCard(context, log, isDark)
+                        .animate()
+                        .fadeIn(duration: 220.ms, delay: (index < 6 ? index * 35 : 0).ms)
+                        .slideY(begin: 0.04, end: 0, duration: 220.ms);
                   },
                 );
               },
@@ -311,7 +400,7 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
     if (_isLoadingScope) {
       return const Padding(
         padding: EdgeInsets.all(12),
-        child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+        child: Center(child: PulseLoading(size: 28)),
       );
     }
     return Padding(
@@ -366,89 +455,58 @@ class _GenWorkLogPageState extends State<GenWorkLogPage> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Column(
         children: [
-          TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              hintText: 'Search tasks, team, area, or equipment...',
-              hintStyle: TextStyle(fontSize: 12, color: isDark ? Colors.white30 : const Color(0xFF94A3B8)),
-              prefixIcon: const Icon(Icons.search, size: 18),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear, size: 16),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _searchQuery = '');
-                      },
-                    )
-                  : null,
-              filled: true,
-              fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            ),
-            style: const TextStyle(fontSize: 12),
-            onChanged: (val) => setState(() => _searchQuery = val.trim()),
-          ),
-          const SizedBox(height: 6),
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              ChoiceChip(
-                label: const Text('All Logs'),
-                selected: _currentFilter == 'All',
-                onSelected: (val) {
-                  if (val) setState(() => _currentFilter = 'All');
-                },
-                selectedColor: const Color(0xFF2563EB).withValues(alpha: 0.2),
-                labelStyle: TextStyle(
-                  fontSize: 11,
-                  fontWeight: _currentFilter == 'All' ? FontWeight.bold : FontWeight.normal,
-                  color: _currentFilter == 'All' ? const Color(0xFF2563EB) : Colors.grey,
+              Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: 'Search tasks, team, area, or equipment...',
+                    hintStyle: TextStyle(fontSize: 12, color: isDark ? Colors.white30 : const Color(0xFF94A3B8)),
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 16),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                  onChanged: (val) => setState(() => _searchQuery = val.trim()),
                 ),
               ),
               const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.check_circle, size: 13, color: Colors.greenAccent),
-                    SizedBox(width: 4),
-                    Text('Completed'),
-                  ],
-                ),
-                selected: _currentFilter == 'completed',
-                onSelected: (val) {
-                  if (val) setState(() => _currentFilter = 'completed');
+              LogFilterButton(
+                activeCount: _filters.activeCount,
+                onTap: () async {
+                  final updated = await showLogFilterSheet(
+                    context,
+                    current: _filters,
+                    availableEngineers: _availableEngineers,
+                    availableTechnicians: _availableTechnicians,
+                    availableCategories: _availableCategories,
+                    availableEquipments: _availableEquipments,
+                    availableSubAssets: _availableSubAssets,
+                    showPriority: false,
+                    showFollowUpFilter: true,
+                  );
+                  if (updated != null && mounted) {
+                    setState(() => _filters = updated);
+                  }
                 },
-                selectedColor: Colors.green.withValues(alpha: 0.2),
-                labelStyle: TextStyle(
-                  fontSize: 11,
-                  fontWeight: _currentFilter == 'completed' ? FontWeight.bold : FontWeight.normal,
-                  color: _currentFilter == 'completed' ? Colors.greenAccent : Colors.grey,
-                ),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.pending_actions, size: 13, color: Colors.amber),
-                    SizedBox(width: 4),
-                    Text('Pending / Handover'),
-                  ],
-                ),
-                selected: _currentFilter == 'pending',
-                onSelected: (val) {
-                  if (val) setState(() => _currentFilter = 'pending');
-                },
-                selectedColor: Colors.amber.withValues(alpha: 0.2),
-                labelStyle: TextStyle(
-                  fontSize: 11,
-                  fontWeight: _currentFilter == 'pending' ? FontWeight.bold : FontWeight.normal,
-                  color: _currentFilter == 'pending' ? Colors.amber : Colors.grey,
-                ),
               ),
             ],
+          ),
+          ActiveFilterChipsBar(
+            filters: _filters,
+            onChanged: (updated) => setState(() => _filters = updated),
           ),
         ],
       ),

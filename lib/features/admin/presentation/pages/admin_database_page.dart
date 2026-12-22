@@ -960,6 +960,7 @@ class _AppVersionControlDialogState extends State<AppVersionControlDialog> {
   bool _isSaving = false;
   String _cloudMinVersion = 'Loading...';
   String _cloudLatestVersion = 'Loading...';
+  String _githubLatestVersion = 'Checking...';
   final TextEditingController _minVersionController = TextEditingController();
   final TextEditingController _messageController = TextEditingController();
 
@@ -978,10 +979,16 @@ class _AppVersionControlDialogState extends State<AppVersionControlDialog> {
 
   Future<void> _fetchVersionData() async {
     setState(() => _isLoading = true);
-    final doc = await AppVersionService.getVersionDoc();
+    final results = await Future.wait<dynamic>([
+      AppVersionService.getVersionDoc(),
+      AppVersionService.fetchLatestGitHubRelease(),
+    ]);
+    final doc = results[0] as Map<String, dynamic>?;
+    final ghRelease = results[1] as GitHubReleaseInfo?;
     if (mounted) {
       setState(() {
         _isLoading = false;
+        _githubLatestVersion = ghRelease != null ? 'v${ghRelease.version}' : 'Unavailable';
         if (doc != null) {
           _cloudMinVersion = doc['min_supported_version'] ?? 'Not Set';
           _cloudLatestVersion = doc['latest_version'] ?? 'Not Set';
@@ -1070,6 +1077,8 @@ class _AppVersionControlDialogState extends State<AppVersionControlDialog> {
                     child: Column(
                       children: [
                         _buildInfoRow('Running App Build', 'v${AppVersion.currentVersion}', Colors.cyanAccent),
+                        const Divider(height: 16),
+                        _buildInfoRow('Latest GitHub Release', _githubLatestVersion, Colors.lightBlueAccent),
                         const Divider(height: 16),
                         _buildInfoRow('Cloud Latest Release', 'v$_cloudLatestVersion', Colors.greenAccent),
                         const Divider(height: 16),

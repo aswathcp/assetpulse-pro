@@ -12,6 +12,7 @@ import '../../../../core/services/others_suggestion_service.dart';
 import '../../../../core/utils/permission_helper.dart';
 import '../../../../core/widgets/glass_container.dart';
 import '../../../../core/widgets/animated_gradient_background.dart';
+import '../../../../core/widgets/pulse_loading.dart';
 import '../../../../core/widgets/searchable_picker_sheet.dart';
 import '../../../home/presentation/widgets/custom_app_bar.dart';
 import '../../../assets/data/models/asset_model.dart';
@@ -1241,9 +1242,12 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
         child: SafeArea(
           child: ElevatedButton.icon(
             onPressed: _isSaving ? null : _saveLog,
-            icon: _isSaving
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.check_circle, color: Colors.white),
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: _isSaving
+                  ? const PulseLoading(key: ValueKey('saving'), size: 18, color: Colors.white)
+                  : const Icon(Icons.check_circle, key: ValueKey('check'), color: Colors.white),
+            ),
             label: Text(
               _isSaving ? 'Saving...' : (widget.existingLog != null ? 'Update Log' : 'Save General Work Log'),
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
@@ -1597,23 +1601,28 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     elevation: 2,
                   ),
-                  child: _isAiExtracting
-                      ? const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-                            SizedBox(width: 10),
-                            Text('AI is parsing equipment & tasks...', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
-                          ],
-                        )
-                      : const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.auto_awesome, size: 17, color: Colors.amberAccent),
-                            SizedBox(width: 8),
-                            Text('✨ AI Extract & Auto-Fill All', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: _isAiExtracting
+                        ? const Row(
+                            key: ValueKey('ai_loading'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              PulseLoading(size: 16, color: Colors.white),
+                              SizedBox(width: 10),
+                              Text('AI is parsing equipment & tasks...', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                            ],
+                          )
+                        : const Row(
+                            key: ValueKey('ai_idle'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.auto_awesome, size: 17, color: Colors.amberAccent),
+                              SizedBox(width: 8),
+                              Text('✨ AI Extract & Auto-Fill All', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             ],
@@ -1971,7 +1980,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
                 ),
                 child: const Row(
                   children: [
-                    SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                    PulseLoading(size: 18),
                     SizedBox(width: 8),
                     Text('Loading sub-assets / components...', style: TextStyle(fontSize: 11, color: Colors.grey)),
                   ],

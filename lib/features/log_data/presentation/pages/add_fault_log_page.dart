@@ -7,6 +7,7 @@ import '../../../../core/services/ai_fault_log_service.dart';
 import '../../../../core/widgets/gemini_settings_dialog.dart';
 import '../../../../core/widgets/glass_container.dart';
 import '../../../../core/widgets/animated_gradient_background.dart';
+import '../../../../core/widgets/pulse_loading.dart';
 import '../../../../core/widgets/searchable_selection_field.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_roles.dart';
@@ -14,6 +15,7 @@ import '../../../home/presentation/widgets/custom_app_bar.dart';
 import '../../../assets/data/models/fault_log_model.dart';
 import '../../../assets/data/models/master_equipment_model.dart';
 import '../../../assets/data/models/asset_model.dart';
+import '../../../admin/data/models/workman_model.dart';
 import '../../../../core/services/hierarchy_service.dart';
 import '../../../../core/utils/permission_helper.dart';
 
@@ -86,7 +88,11 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
 
   // Personnel State
   List<Map<String, dynamic>> _availableUsers = [];
-  List<String> _assignedPersonnelNames = [];
+  final List<String> _selectedEngineerIds = [];
+  final List<String> _selectedEngineerNames = [];
+  List<WorkmanModel> _registeredWorkmen = [];
+  final List<String> _selectedOtherPersonnelIds = [];
+  final List<String> _selectedOtherPersonnelNames = [];
 
   // ODC State
   bool _isOdcApplicable = false;
@@ -147,6 +153,7 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
       await Future.wait([
         if (_selectedEquipmentId == null) _fetchEquipments(),
         _fetchUsers(),
+        _fetchWorkmen(),
         _fetchCatalogs(),
       ]);
       if (_selectedEquipmentId != null) {
@@ -188,6 +195,13 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
 
     _activePlant = userScope.getInitialPlant(widget.plantId, _plants);
     _updateUnitList();
+
+    // Auto-select logged-in user as attending engineer if none selected yet
+    if (_selectedEngineerIds.isEmpty) {
+      final myName = (profile['displayName'] ?? profile['name'] ?? user.displayName ?? 'Engineer').toString();
+      _selectedEngineerIds.add(user.uid);
+      _selectedEngineerNames.add(myName);
+    }
   }
 
   void _updateUnitList() {
@@ -324,6 +338,12 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
         });
       }
     }
+  }
+
+  Future<void> _fetchWorkmen() async {
+    FirestoreService().getWorkmenStream(activeOnly: true).listen((workmen) {
+      if (mounted) setState(() => _registeredWorkmen = workmen);
+    });
   }
 
   // --- AI LOGIC ---
@@ -539,8 +559,8 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
         actionTaken: _actionController.text.trim(),
         status: _selectedStatus,
         shift: _selectedShift,
-        assignedEngineers: _assignedPersonnelNames,
-        assignedTechnicians: _assignedPersonnelNames,
+        assignedEngineers: List<String>.from(_selectedEngineerNames),
+        assignedTechnicians: List<String>.from(_selectedOtherPersonnelNames),
         isOdcApplicable: _isOdcApplicable,
         isOdcClosed: _isOdcClosed,
         downtimeMinutes: int.tryParse(_downtimeController.text.trim()),
@@ -709,20 +729,20 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                             elevation: 4,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
-                          child: _isSaving
-                              ? const SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                                )
-                              : const Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.save_rounded, size: 20),
-                                    SizedBox(width: 8),
-                                    Text('Save Fault Log', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            child: _isSaving
+                                ? const PulseLoading(key: ValueKey('saving'), size: 22, color: Colors.white)
+                                : const Row(
+                                    key: ValueKey('save_idle'),
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.save_rounded, size: 20),
+                                      SizedBox(width: 8),
+                                      Text('Save Fault Log', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                    ],
+                                  ),
+                          ),
                         ),
                         const SizedBox(height: 24),
                       ],
@@ -934,27 +954,28 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     elevation: 2,
                   ),
-                  child: _isAiParsing
-                      ? const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            ),
-                            SizedBox(width: 10),
-                            Text('AI is classifying & formulating fields...', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                          ],
-                        )
-                      : const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.auto_awesome, size: 18, color: Colors.amberAccent),
-                            SizedBox(width: 8),
-                            Text('Auto-Fill Fields with AI', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: _isAiParsing
+                        ? const Row(
+                            key: ValueKey('ai_parsing'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              PulseLoading(size: 18, color: Colors.white),
+                              SizedBox(width: 10),
+                              Text('AI is classifying & formulating fields...', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                            ],
+                          )
+                        : const Row(
+                            key: ValueKey('ai_idle'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.auto_awesome, size: 18, color: Colors.amberAccent),
+                              SizedBox(width: 8),
+                              Text('Auto-Fill Fields with AI', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                  ),
                 ),
               ),
 
@@ -1114,7 +1135,23 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
             // Sub-Asset Tag (Only shown if available or already tagged)
             if (_isLoadingSubAssets) ...[
               const SizedBox(height: 10),
-              const LinearProgressIndicator(minHeight: 2),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Row(
+                  key: const ValueKey('loading_sub_assets'),
+                  children: [
+                    const PulseLoading(size: 16),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Loading sub-assets / components...',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).brightness == Brightness.dark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ] else if (_equipmentSubAssets.isNotEmpty || widget.assetId != null) ...[
               const SizedBox(height: 12),
               _buildDropdown<String?>(
@@ -1375,24 +1412,71 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
 
             const SizedBox(height: 12),
 
-            // Clean Personnel Multi-Select
+            // A. Attending Engineers (Registered Users - logged-in user auto-selected)
             _buildPersonnelSelector(
-              title: 'Attended Personnel / Assigned Technicians',
-              count: _assignedPersonnelNames.length,
-              icon: Icons.people_outline_rounded,
-              onTap: () => _openPersonnelSelectionModal(),
+              title: 'Attending Engineers (Registered Users)',
+              count: _selectedEngineerNames.length,
+              icon: Icons.engineering_rounded,
+              onTap: _openEngineerSelectionModal,
             ),
-            if (_assignedPersonnelNames.isNotEmpty) ...[
+            if (_selectedEngineerNames.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
-                children: _assignedPersonnelNames.map((name) {
+                children: _selectedEngineerNames.map((name) {
                   return Chip(
-                    label: Text(name, style: const TextStyle(fontSize: 11)),
+                    avatar: const Icon(Icons.person, size: 14, color: Color(0xFF2563EB)),
+                    label: Text(name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     deleteIcon: const Icon(Icons.close, size: 14),
-                    onDeleted: () => setState(() => _assignedPersonnelNames.remove(name)),
+                    onDeleted: () {
+                      setState(() {
+                        final idx = _selectedEngineerNames.indexOf(name);
+                        if (idx != -1) {
+                          _selectedEngineerNames.removeAt(idx);
+                          if (idx < _selectedEngineerIds.length) {
+                            _selectedEngineerIds.removeAt(idx);
+                          }
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+
+            const SizedBox(height: 12),
+
+            // B. Other Personnel / Workmen / Technicians (Database + Additional People)
+            _buildPersonnelSelector(
+              title: 'Other Personnel / Workmen / Technicians',
+              count: _selectedOtherPersonnelNames.length,
+              icon: Icons.handyman_rounded,
+              onTap: _openOtherPersonnelSelectionModal,
+            ),
+            if (_selectedOtherPersonnelNames.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: _selectedOtherPersonnelNames.map((name) {
+                  return Chip(
+                    avatar: const Icon(Icons.build_circle_outlined, size: 14, color: Colors.orange),
+                    label: Text(name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    deleteIcon: const Icon(Icons.close, size: 14),
+                    onDeleted: () {
+                      setState(() {
+                        final idx = _selectedOtherPersonnelNames.indexOf(name);
+                        if (idx != -1) {
+                          _selectedOtherPersonnelNames.removeAt(idx);
+                          if (idx < _selectedOtherPersonnelIds.length) {
+                            _selectedOtherPersonnelIds.removeAt(idx);
+                          }
+                        }
+                      });
+                    },
                   );
                 }).toList(),
               ),
@@ -1403,9 +1487,8 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
     );
   }
 
-  void _openPersonnelSelectionModal() {
+  void _openEngineerSelectionModal() {
     final theme = Theme.of(context);
-    final tempSelected = List<String>.from(_assignedPersonnelNames);
     String searchFilter = '';
 
     showModalBottomSheet(
@@ -1449,10 +1532,10 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                     child: Row(
                       children: [
-                        const Icon(Icons.group_add, color: Colors.indigoAccent),
+                        const Icon(Icons.engineering_rounded, color: Color(0xFF2563EB)),
                         const SizedBox(width: 8),
                         const Expanded(
-                          child: Text('Assign Technicians & Engineers', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          child: Text('Select Attending Engineers', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                         ),
                         TextButton(
                           onPressed: () => Navigator.pop(context),
@@ -1465,7 +1548,7 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     child: TextField(
                       decoration: const InputDecoration(
-                        hintText: 'Search name, department, role...',
+                        hintText: 'Search engineer name, department, role...',
                         prefixIcon: Icon(Icons.search, size: 20),
                         isDense: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
@@ -1479,10 +1562,13 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                       itemCount: filteredUsers.length,
                       itemBuilder: (context, idx) {
                         final u = filteredUsers[idx];
-                        final name = u['name'] ?? u['displayName'] ?? 'Unknown User';
-                        final role = u['role'] ?? 'Technician';
-                        final dept = u['department'] ?? '';
-                        final isChecked = tempSelected.contains(name);
+                        final uid = (u['uid'] ?? u['id'] ?? '').toString();
+                        final name = (u['displayName'] ?? u['name'] ?? 'Unknown User').toString();
+                        final role = (u['role'] ?? 'Engineer').toString();
+                        final dept = (u['department'] ?? '').toString();
+                        final isChecked = uid.isNotEmpty
+                            ? _selectedEngineerIds.contains(uid)
+                            : _selectedEngineerNames.contains(name);
 
                         return CheckboxListTile(
                           value: isChecked,
@@ -1491,11 +1577,23 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                           onChanged: (val) {
                             setModalState(() {
                               if (val == true) {
-                                tempSelected.add(name);
+                                if (!isChecked) {
+                                  _selectedEngineerIds.add(uid);
+                                  _selectedEngineerNames.add(name);
+                                }
                               } else {
-                                tempSelected.remove(name);
+                                final i = uid.isNotEmpty
+                                    ? _selectedEngineerIds.indexOf(uid)
+                                    : _selectedEngineerNames.indexOf(name);
+                                if (i != -1) {
+                                  _selectedEngineerIds.removeAt(i);
+                                  if (i < _selectedEngineerNames.length) {
+                                    _selectedEngineerNames.removeAt(i);
+                                  }
+                                }
                               }
                             });
+                            setState(() {});
                           },
                         );
                       },
@@ -1507,9 +1605,162 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
           },
         );
       },
-    ).then((_) {
-      setState(() => _assignedPersonnelNames = tempSelected);
-    });
+    );
+  }
+
+  void _openOtherPersonnelSelectionModal() {
+    final theme = Theme.of(context);
+    final customController = TextEditingController();
+    String searchFilter = '';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final filteredWorkmen = _registeredWorkmen.where((w) {
+              if (searchFilter.isNotEmpty) {
+                final query = searchFilter.toLowerCase();
+                return w.name.toLowerCase().contains(query) ||
+                    w.trade.toLowerCase().contains(query) ||
+                    w.contractor.toLowerCase().contains(query);
+              }
+              return true;
+            }).toList();
+
+            return Container(
+              height: MediaQuery.of(context).size.height * 0.78,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  Center(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 10),
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.handyman_rounded, color: Colors.orange),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text('Other Personnel & Workmen', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Done', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: customController,
+                            decoration: const InputDecoration(
+                              hintText: 'Add additional person name...',
+                              prefixIcon: Icon(Icons.person_add_alt_1, size: 18),
+                              isDense: true,
+                              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: () {
+                            final name = customController.text.trim();
+                            if (name.isEmpty) return;
+                            if (!_selectedOtherPersonnelNames.contains(name)) {
+                              setModalState(() {
+                                _selectedOtherPersonnelIds.add('custom_${DateTime.now().millisecondsSinceEpoch}');
+                                _selectedOtherPersonnelNames.add(name);
+                              });
+                              setState(() {});
+                            }
+                            customController.clear();
+                          },
+                          child: const Text('Add'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        hintText: 'Search registered workmen, trade, contractor...',
+                        prefixIcon: Icon(Icons.search, size: 20),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                      ),
+                      onChanged: (v) => setModalState(() => searchFilter = v.trim()),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: filteredWorkmen.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No registered workmen found.\nUse the box above to add additional people.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: filteredWorkmen.length,
+                            itemBuilder: (context, idx) {
+                              final w = filteredWorkmen[idx];
+                              final isChecked = _selectedOtherPersonnelIds.contains(w.id);
+
+                              return CheckboxListTile(
+                                value: isChecked,
+                                title: Text(w.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                subtitle: Text('${w.trade} • ${w.contractor}', style: const TextStyle(fontSize: 11)),
+                                onChanged: (val) {
+                                  setModalState(() {
+                                    if (val == true) {
+                                      if (!isChecked) {
+                                        _selectedOtherPersonnelIds.add(w.id);
+                                        _selectedOtherPersonnelNames.add(w.name);
+                                      }
+                                    } else {
+                                      final i = _selectedOtherPersonnelIds.indexOf(w.id);
+                                      if (i != -1) {
+                                        _selectedOtherPersonnelIds.removeAt(i);
+                                        if (i < _selectedOtherPersonnelNames.length) {
+                                          _selectedOtherPersonnelNames.removeAt(i);
+                                        }
+                                      }
+                                    }
+                                  });
+                                  setState(() {});
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    ).then((_) => customController.dispose());
   }
 
   // --- 6. ODC (ORIGIN-DEFECT-CAUSE) ANALYSIS ---

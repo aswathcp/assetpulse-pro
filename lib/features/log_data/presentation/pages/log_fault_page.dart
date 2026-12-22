@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
@@ -9,6 +10,7 @@ import '../../../../core/widgets/animated_gradient_background.dart';
 import '../../../../core/widgets/pulse_loading.dart';
 import '../../../home/presentation/widgets/custom_app_bar.dart';
 import '../../../assets/data/models/fault_log_model.dart';
+import '../widgets/log_filter_sheet.dart';
 import 'add_fault_log_page.dart';
 
 class LogFaultPage extends StatefulWidget {
@@ -29,7 +31,19 @@ class LogFaultPage extends StatefulWidget {
   State<LogFaultPage> createState() => _LogFaultPageState();
 }
 
-class _LogFaultPageState extends State<LogFaultPage> {
+class _LogFaultPageState extends State<LogFaultPage> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  LogFilterOptions _filters = const LogFilterOptions();
+  List<String> _availableEngineers = [];
+  List<String> _availableTechnicians = [];
+  List<String> _availableCategories = [];
+  List<String> _availableEquipments = [];
+  List<String> _availableSubAssets = [];
+  List<String> _availableOdcObjects = [];
   String? _activePlant;
   String? _activeUnit;
   List<String> _plants = [];
@@ -42,6 +56,11 @@ class _LogFaultPageState extends State<LogFaultPage> {
     super.initState();
     _activePlant = widget.plantId;
     _activeUnit = widget.unitId;
+    if (widget.listFilter == 'Pending') {
+      _filters = _filters.copyWith(status: 'pending');
+    } else if (widget.listFilter == 'Closed' || widget.listFilter == 'Resolved') {
+      _filters = _filters.copyWith(status: 'closed');
+    }
     if (widget.showAppBar && (_activePlant == null || _activeUnit == null)) {
       _loadScope();
     }
@@ -100,12 +119,79 @@ class _LogFaultPageState extends State<LogFaultPage> {
   }
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     Widget content = AnimatedGradientBackground(
       child: Column(
         children: [
           // If opened as standalone page, show scope bar
           if (widget.showAppBar && _plants.isNotEmpty) _buildStandaloneScopeBar(),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      hintText: 'Search equipment, fault, action, engineer...',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      filled: true,
+                      fillColor: Theme.of(context).cardColor.withValues(alpha: 0.7),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                    onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                LogFilterButton(
+                  activeCount: _filters.activeCount,
+                  onTap: () async {
+                    final updated = await showLogFilterSheet(
+                      context,
+                      current: _filters,
+                      availableEngineers: _availableEngineers,
+                      availableTechnicians: _availableTechnicians,
+                      availableCategories: _availableCategories,
+                      availableEquipments: _availableEquipments,
+                      availableSubAssets: _availableSubAssets,
+                      availableOdcObjects: _availableOdcObjects,
+                      showPriority: true,
+                      showOdcFilters: true,
+                      closedLabel: 'Closed',
+                    );
+                    if (updated != null && mounted) {
+                      setState(() => _filters = updated);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          ActiveFilterChipsBar(
+            filters: _filters,
+            onChanged: (updated) => setState(() => _filters = updated),
+          ),
 
           Expanded(
             child: StreamBuilder<List<FaultLogModel>>(
@@ -116,6 +202,12 @@ class _LogFaultPageState extends State<LogFaultPage> {
                 }
 
                 var logs = snapshot.data ?? [];
+                _availableEngineers = logs.expand((l) => l.assignedEngineers).where((e) => e.trim().isNotEmpty).toSet().toList()..sort();
+                _availableTechnicians = logs.expand((l) => l.assignedTechnicians).where((t) => t.trim().isNotEmpty).toSet().toList()..sort();
+                _availableCategories = logs.map((l) => l.category.name.toUpperCase()).toSet().toList()..sort();
+                _availableEquipments = logs.map((l) => l.masterEquipmentId).where((e) => e.trim().isNotEmpty).toSet().toList()..sort();
+                _availableSubAssets = logs.map((l) => l.assetId ?? '').where((a) => a.trim().isNotEmpty).toSet().toList()..sort();
+                _availableOdcObjects = logs.map((l) => l.odcObject ?? '').where((o) => o.trim().isNotEmpty).toSet().toList()..sort();
 
                 // 1. Filter by Status (Simplified: Pending vs Closed)
                 if (widget.listFilter == 'Pending') {
@@ -144,6 +236,41 @@ class _LogFaultPageState extends State<LogFaultPage> {
                   }).toList();
                 }
 
+                // 3. Filter by Search Query & Filter Sheet
+                if (_searchQuery.isNotEmpty) {
+                  final q = _searchQuery.toLowerCase();
+                  logs = logs.where((l) {
+                    return l.cause.toLowerCase().contains(q) ||
+                        l.actionTaken.toLowerCase().contains(q) ||
+                        l.masterEquipmentId.toLowerCase().contains(q) ||
+                        (l.assetId?.toLowerCase().contains(q) ?? false) ||
+                        l.odc.toLowerCase().contains(q) ||
+                        l.category.name.toLowerCase().contains(q) ||
+                        l.assignedEngineers.any((e) => e.toLowerCase().contains(q)) ||
+                        l.assignedTechnicians.any((t) => t.toLowerCase().contains(q));
+                  }).toList();
+                }
+
+                if (!_filters.isEmpty) {
+                  logs = logs.where((l) {
+                    if (_filters.status == 'pending' && l.status != FaultStatus.pending) return false;
+                    if (_filters.status == 'closed' && l.status != FaultStatus.closed) return false;
+                    if (!_filters.matchesDate(l.reportedAt)) return false;
+                    if (_filters.shift != null && l.shift.name.toLowerCase() != _filters.shift) return false;
+                    if (_filters.priority != null && l.priority.name.toLowerCase() != _filters.priority) return false;
+                    if (_filters.category != null && l.category.name.toUpperCase() != _filters.category) return false;
+                    if (_filters.engineer != null && !l.assignedEngineers.contains(_filters.engineer)) return false;
+                    if (_filters.technician != null && !l.assignedTechnicians.contains(_filters.technician)) return false;
+                    if (_filters.equipment != null && l.masterEquipmentId != _filters.equipment) return false;
+                    if (_filters.subAsset != null && l.assetId != _filters.subAsset) return false;
+                    if (_filters.odcStatus == 'applicable' && !l.isOdcApplicable) return false;
+                    if (_filters.odcStatus == 'open' && (!l.isOdcApplicable || l.isOdcClosed)) return false;
+                    if (_filters.odcStatus == 'closed' && (!l.isOdcApplicable || !l.isOdcClosed)) return false;
+                    if (_filters.odcObject != null && l.odcObject != _filters.odcObject) return false;
+                    return true;
+                  }).toList();
+                }
+
                 if (logs.isEmpty) {
                   return Center(
                     child: Column(
@@ -165,7 +292,10 @@ class _LogFaultPageState extends State<LogFaultPage> {
                   itemCount: logs.length,
                   itemBuilder: (context, index) {
                     final log = logs[index];
-                    return _buildLogCard(context, log);
+                    return _buildLogCard(context, log)
+                        .animate()
+                        .fadeIn(duration: 220.ms, delay: (index < 6 ? index * 35 : 0).ms)
+                        .slideY(begin: 0.04, end: 0, duration: 220.ms);
                   },
                 );
               },
@@ -282,40 +412,44 @@ class _LogFaultPageState extends State<LogFaultPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Wrap(
-                        spacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _buildPriorityBadge(log.priority),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.blue.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              log.shift.name.toUpperCase(),
-                              style: const TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 10),
-                            ),
-                          ),
-                          Text(
-                            log.category.name.toUpperCase(),
-                            style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold, fontSize: 11),
-                          ),
-                          if (log.plantId != null || log.unitId != null)
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _buildPriorityBadge(log.priority),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: Colors.purple.withValues(alpha: 0.12),
+                                color: Colors.blue.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
-                                '${log.plantId ?? ""}${log.unitId != null ? "/${log.unitId}" : ""}',
-                                style: const TextStyle(color: Colors.purpleAccent, fontWeight: FontWeight.bold, fontSize: 10),
+                                log.shift.name.toUpperCase(),
+                                style: const TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 10),
                               ),
                             ),
-                        ],
+                            Text(
+                              log.category.name.toUpperCase(),
+                              style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold, fontSize: 11),
+                            ),
+                            if (log.plantId != null || log.unitId != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.purple.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  '${log.plantId ?? ""}${log.unitId != null ? "/${log.unitId}" : ""}',
+                                  style: const TextStyle(color: Colors.purpleAccent, fontWeight: FontWeight.bold, fontSize: 10),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       _buildStatusBadge(log.status, statusColor),
                     ],
                   ),
@@ -435,16 +569,25 @@ class _LogFaultPageState extends State<LogFaultPage> {
                           ),
                         ],
                       ),
-                      if (log.assignedEngineers.isNotEmpty)
-                        Row(
-                          children: [
-                            Icon(Icons.engineering, size: 13, color: Theme.of(context).disabledColor),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${log.assignedEngineers.length} Staff',
-                              style: TextStyle(color: Theme.of(context).disabledColor, fontSize: 11),
-                            ),
-                          ],
+                      if (log.assignedEngineers.isNotEmpty || log.assignedTechnicians.isNotEmpty)
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.engineering, size: 13, color: Theme.of(context).disabledColor),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  [
+                                    if (log.assignedEngineers.isNotEmpty) '${log.assignedEngineers.length} Eng',
+                                    if (log.assignedTechnicians.isNotEmpty) '${log.assignedTechnicians.length} Tech',
+                                  ].join(' • '),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: Theme.of(context).disabledColor, fontSize: 11),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       if (log.downtimeMinutes != null && log.downtimeMinutes! > 0)
                         Container(
@@ -641,7 +784,10 @@ class _LogFaultPageState extends State<LogFaultPage> {
                       ),
                     _buildModalSection(
                       'Operations & Personnel',
-                      'Reported On: ${log.reportedAt}\nReported By: ${log.reportedByUserId}\nDowntime: ${log.downtimeMinutes ?? 0} minutes\nAssigned Personnel: ${log.assignedEngineers.isEmpty ? "None" : log.assignedEngineers.join(", ")}',
+                      'Reported On: ${log.reportedAt}\n'
+                      'Downtime: ${log.downtimeMinutes ?? 0} minutes\n'
+                      'Attending Engineers: ${log.assignedEngineers.isEmpty ? "None" : log.assignedEngineers.join(", ")}\n'
+                      'Other Personnel / Workmen: ${log.assignedTechnicians.isEmpty ? "None" : log.assignedTechnicians.join(", ")}',
                       theme,
                       icon: Icons.schedule,
                     ),

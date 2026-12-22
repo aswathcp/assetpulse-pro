@@ -9,6 +9,8 @@ import '../../../../core/widgets/glass_container.dart';
 import '../../../../core/services/auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/biometric_service.dart';
+import '../../../../core/services/app_version_service.dart';
+import '../../../../core/widgets/update_available_dialog.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/providers/theme_provider.dart';
 import '../../../../core/widgets/pulse_loading.dart';
@@ -193,6 +195,12 @@ class _ProfilePageState extends State<ProfilePage> {
                             ),
                           _buildMenuItem(
                             context,
+                            Icons.system_update_rounded,
+                            'Check for Updates',
+                            onTap: () => _handleCheckForUpdates(context),
+                          ),
+                          _buildMenuItem(
+                            context,
                             Icons.help_outline,
                             'Help & Support',
                             onTap: () => _showHelpAndSupportModal(context),
@@ -245,6 +253,44 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
       ),
     );
+  }
+
+  Future<void> _handleCheckForUpdates(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Row(
+          children: [
+            PulseLoading(size: 16, color: Colors.white),
+            SizedBox(width: 10),
+            Text('Checking GitHub Releases for updates...'),
+          ],
+        ),
+        duration: Duration(seconds: 2),
+      ),
+    );
+
+    final result = await AppVersionService.checkVersion(includeGitHub: true);
+    if (!context.mounted) return;
+    messenger.hideCurrentSnackBar();
+
+    if (!result.isSupported || result.isUpdateAvailable) {
+      await UpdateAvailableDialog.show(context, result, isForced: !result.isSupported);
+    } else if (result.githubRelease == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Unable to reach GitHub Releases right now. Running v${AppVersion.currentVersion}.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+    } else {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('You are on the latest version (v${AppVersion.currentVersion})!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    }
   }
 
   void _showAboutAppModal(BuildContext context) {

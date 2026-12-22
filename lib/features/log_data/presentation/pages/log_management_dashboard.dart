@@ -6,6 +6,7 @@ import '../../../../core/services/hierarchy_service.dart';
 import '../../../../core/utils/permission_helper.dart';
 import '../../../../core/widgets/glass_container.dart';
 import '../../../../core/widgets/animated_gradient_background.dart';
+import '../../../../core/widgets/pulse_loading.dart';
 import '../../../home/presentation/widgets/custom_app_bar.dart';
 import 'log_fault_page.dart';
 import 'gen_work_log_page.dart';
@@ -21,8 +22,6 @@ class LogManagementDashboard extends StatefulWidget {
 
 class _LogManagementDashboardState extends State<LogManagementDashboard> with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  String _faultFilter = 'Pending'; // 'Pending' or 'Resolved'
-  String _genFilter = 'Pending';
 
   // Scope state
   List<String> _plants = [];
@@ -181,7 +180,7 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
     if (_isLoadingScope) {
       return const Padding(
         padding: EdgeInsets.all(12),
-        child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+        child: Center(child: PulseLoading(size: 28)),
       );
     }
     if (_plants.isEmpty) return const SizedBox.shrink();
@@ -238,113 +237,18 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
 
 
   Widget _buildFaultLogTab() {
-    return Column(
-      children: [
-        _buildFilterChips(
-          currentFilter: _faultFilter,
-          onFilterChanged: (val) => setState(() => _faultFilter = val),
-        ),
-        Expanded(
-          child: LogFaultPage(
-            listFilter: _faultFilter,
-            showAppBar: false,
-            plantId: _selectedPlant,
-            unitId: _selectedUnit,
-          ),
-        ),
-      ],
+    return LogFaultPage(
+      showAppBar: false,
+      plantId: _selectedPlant,
+      unitId: _selectedUnit,
     );
   }
 
   Widget _buildGenLogTab() {
-    return Column(
-      children: [
-        _buildFilterChips(
-          currentFilter: _genFilter,
-          onFilterChanged: (val) => setState(() => _genFilter = val),
-        ),
-        Expanded(
-          child: GenWorkLogPage(
-            showAppBar: false,
-            plantId: _selectedPlant,
-            unitId: _selectedUnit,
-            listFilter: _genFilter,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFilterChips({required String currentFilter, required ValueChanged<String> onFilterChanged}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          ChoiceChip(
-            label: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.pending_actions_rounded, size: 15, color: Colors.amber),
-                SizedBox(width: 6),
-                Text('Pending'),
-              ],
-            ),
-            selected: currentFilter == 'Pending',
-            onSelected: (selected) {
-              if (selected) onFilterChanged('Pending');
-            },
-            selectedColor: Colors.amber.withValues(alpha: 0.22),
-            labelStyle: TextStyle(
-              color: currentFilter == 'Pending' ? Colors.amber : Colors.grey,
-              fontWeight: currentFilter == 'Pending' ? FontWeight.bold : FontWeight.normal,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(width: 12),
-          ChoiceChip(
-            label: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.check_circle_rounded, size: 15, color: Colors.green),
-                SizedBox(width: 6),
-                Text('Closed'),
-              ],
-            ),
-            selected: currentFilter == 'Closed' || currentFilter == 'Resolved',
-            onSelected: (selected) {
-              if (selected) onFilterChanged('Closed');
-            },
-            selectedColor: Colors.green.withValues(alpha: 0.22),
-            labelStyle: TextStyle(
-              color: (currentFilter == 'Closed' || currentFilter == 'Resolved') ? Colors.green : Colors.grey,
-              fontWeight: (currentFilter == 'Closed' || currentFilter == 'Resolved') ? FontWeight.bold : FontWeight.normal,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(width: 12),
-          ChoiceChip(
-            label: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.all_inclusive_rounded, size: 15, color: Colors.blueAccent),
-                SizedBox(width: 6),
-                Text('All Logs'),
-              ],
-            ),
-            selected: currentFilter == 'All',
-            onSelected: (selected) {
-              if (selected) onFilterChanged('All');
-            },
-            selectedColor: Colors.blueAccent.withValues(alpha: 0.22),
-            labelStyle: TextStyle(
-              color: currentFilter == 'All' ? Colors.blueAccent : Colors.grey,
-              fontWeight: currentFilter == 'All' ? FontWeight.bold : FontWeight.normal,
-              fontSize: 12,
-            ),
-          ),
-        ],
-      ),
+    return GenWorkLogPage(
+      showAppBar: false,
+      plantId: _selectedPlant,
+      unitId: _selectedUnit,
     );
   }
 
@@ -381,7 +285,12 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => const AddFaultLogPage(masterEquipmentId: '', masterEquipmentName: ''),
+                      builder: (_) => AddFaultLogPage(
+                        masterEquipmentId: '',
+                        masterEquipmentName: '',
+                        plantId: _selectedPlant,
+                        unitId: _selectedUnit,
+                      ),
                     ),
                   );
                 },
