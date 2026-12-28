@@ -5,6 +5,19 @@ All notable changes to **AssetPulse Pro** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2026-12-28
+
+### Added
+- **Visible Trend Sparkline & Variance Across All Checklists**: Upgraded `_MiniSparklinePainter` and added a bordered `Last: X` + variance badge (`+Δ ▲` / `-Δ ▼` / `±0`) on all numeric and stepper fields (works even with a single previous submission).
+- **First Aid Box Minimum Quantity Alerts**: Added `minQty` checks (`Small: 10`, `Medium: 8`, `Large: 5`, `Large burn: 5`, `Cotton wool: 5`, `Eye pads: 5`, `Scissors: 1`, `Leaflets: 1`) with live red **`LOW (Min: X)`** / green **`Normal: ≥ X`** badges.
+- **Shift-Restricted Fields (`onlyShifts`)**: EV Charger `EV Charger Consumption (kWh)` and `Daily Consumption (kWh)` now appear and validate only in **A-Shift (`AS`)**.
+
+### Changed
+- Renamed **`Mode`** → **`Starter`** (`SS / VFD / Star-Delta`) and **`Auto Mode`** → **`Start Selection`** (`Auto / Manual / Off`) across CTP, RWP, HBS, Fire Hydrant Pumps, and manual templates — both always visible regardless of Running/Stopped.
+- Updated **BF1 HBS** to `75 kW` (`0–135 A`) and **BF2 HBS** to `55 kW` (`0–100 A`), both `50 Hz / 900 RPM` sync (`450–895 RPM`).
+- Moved **`Pack (20g) potassium permanganate crystals (%)`** into **Solutions & Ointments** as a percentage field (`Normal: ≥ 30%`).
+- Renamed checklist submit button from **`SUBMIT LOG`** to **`SUBMIT CHECKLIST`**.
+
 ## [2.7.0] - 2026-12-28
 
 ### Added

@@ -1,9 +1,9 @@
 {
   "exportVersion": 2,
-  "exportedAt": "2026-12-28T17:18:00+05:30",
+  "exportedAt": "2026-12-28T18:33:00+05:30",
   "plantId": "VAB",
   "unitId": "PIPL",
-  "description": "Ordered (sortOrder 1–19) VAB / PIPL shift checklists with HBS Running/Stopped, Mode always visible, conditional VFD parameters, diesel tank L/% & limits, and EV daily auto-calc.",
+  "description": "Ordered (sortOrder 1–19) VAB / PIPL shift checklists with BF1 HBS 75 kW / BF2 HBS 55 kW (900 RPM sync), EV A-Shift-only, First Aid minQty alerts, Potassium Permanganate %, and independent Starter/Start Selection.",
   "checklists": [
     {
       "sortOrder": 1,
@@ -81,7 +81,7 @@
           "group": "BF1 CTP-1"
         },
         {
-          "name": "BF1 CTP-1 Mode",
+          "name": "BF1 CTP-1 Starter",
           "type": "toggle",
           "options": [
             "SS",
@@ -90,7 +90,7 @@
           "group": "BF1 CTP-1"
         },
         {
-          "name": "BF1 CTP-1 Auto Mode",
+          "name": "BF1 CTP-1 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -129,7 +129,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-1 Mode",
+              "field": "BF1 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -147,7 +147,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-1 Mode",
+              "field": "BF1 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -165,7 +165,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-1 Mode",
+              "field": "BF1 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -187,7 +187,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-1 Mode",
+              "field": "BF1 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -202,7 +202,7 @@
           "group": "BF1 CTP-2"
         },
         {
-          "name": "BF1 CTP-2 Mode",
+          "name": "BF1 CTP-2 Starter",
           "type": "toggle",
           "options": [
             "SS",
@@ -211,7 +211,7 @@
           "group": "BF1 CTP-2"
         },
         {
-          "name": "BF1 CTP-2 Auto Mode",
+          "name": "BF1 CTP-2 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -250,7 +250,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-2 Mode",
+              "field": "BF1 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -268,7 +268,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-2 Mode",
+              "field": "BF1 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -286,7 +286,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-2 Mode",
+              "field": "BF1 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -308,7 +308,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 CTP-2 Mode",
+              "field": "BF1 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -323,7 +323,7 @@
           "group": "BF2 CTP-1"
         },
         {
-          "name": "BF2 CTP-1 Mode",
+          "name": "BF2 CTP-1 Starter",
           "type": "toggle",
           "options": [
             "SS",
@@ -332,7 +332,7 @@
           "group": "BF2 CTP-1"
         },
         {
-          "name": "BF2 CTP-1 Auto Mode",
+          "name": "BF2 CTP-1 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -371,7 +371,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-1 Mode",
+              "field": "BF2 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -389,7 +389,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-1 Mode",
+              "field": "BF2 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -407,7 +407,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-1 Mode",
+              "field": "BF2 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -429,7 +429,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-1 Mode",
+              "field": "BF2 CTP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -444,7 +444,7 @@
           "group": "BF2 CTP-2"
         },
         {
-          "name": "BF2 CTP-2 Mode",
+          "name": "BF2 CTP-2 Starter",
           "type": "toggle",
           "options": [
             "SS",
@@ -453,7 +453,7 @@
           "group": "BF2 CTP-2"
         },
         {
-          "name": "BF2 CTP-2 Auto Mode",
+          "name": "BF2 CTP-2 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -492,7 +492,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-2 Mode",
+              "field": "BF2 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -510,7 +510,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-2 Mode",
+              "field": "BF2 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -528,7 +528,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-2 Mode",
+              "field": "BF2 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -550,7 +550,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 CTP-2 Mode",
+              "field": "BF2 CTP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -662,7 +662,7 @@
           "group": "BF1 RWP-1"
         },
         {
-          "name": "BF1 RWP-1 Mode",
+          "name": "BF1 RWP-1 Starter",
           "type": "toggle",
           "options": [
             "Star-Delta",
@@ -671,7 +671,7 @@
           "group": "BF1 RWP-1"
         },
         {
-          "name": "BF1 RWP-1 Auto Mode",
+          "name": "BF1 RWP-1 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -698,7 +698,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-1 Mode",
+              "field": "BF1 RWP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -718,7 +718,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-1 Mode",
+              "field": "BF1 RWP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -740,7 +740,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-1 Mode",
+              "field": "BF1 RWP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -755,7 +755,7 @@
           "group": "BF1 RWP-2"
         },
         {
-          "name": "BF1 RWP-2 Mode",
+          "name": "BF1 RWP-2 Starter",
           "type": "toggle",
           "options": [
             "Star-Delta",
@@ -764,7 +764,7 @@
           "group": "BF1 RWP-2"
         },
         {
-          "name": "BF1 RWP-2 Auto Mode",
+          "name": "BF1 RWP-2 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -791,7 +791,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-2 Mode",
+              "field": "BF1 RWP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -811,7 +811,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-2 Mode",
+              "field": "BF1 RWP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -833,7 +833,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-2 Mode",
+              "field": "BF1 RWP-2 Starter",
               "equals": "VFD"
             }
           ]
@@ -848,7 +848,7 @@
           "group": "BF1 RWP-3"
         },
         {
-          "name": "BF1 RWP-3 Mode",
+          "name": "BF1 RWP-3 Starter",
           "type": "toggle",
           "options": [
             "Star-Delta",
@@ -857,7 +857,7 @@
           "group": "BF1 RWP-3"
         },
         {
-          "name": "BF1 RWP-3 Auto Mode",
+          "name": "BF1 RWP-3 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -884,7 +884,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-3 Mode",
+              "field": "BF1 RWP-3 Starter",
               "equals": "VFD"
             }
           ]
@@ -904,7 +904,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-3 Mode",
+              "field": "BF1 RWP-3 Starter",
               "equals": "VFD"
             }
           ]
@@ -926,7 +926,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 RWP-3 Mode",
+              "field": "BF1 RWP-3 Starter",
               "equals": "VFD"
             }
           ]
@@ -941,7 +941,7 @@
           "group": "BF2 RWP-1"
         },
         {
-          "name": "BF2 RWP-1 Mode",
+          "name": "BF2 RWP-1 Starter",
           "type": "toggle",
           "options": [
             "Star-Delta",
@@ -950,7 +950,7 @@
           "group": "BF2 RWP-1"
         },
         {
-          "name": "BF2 RWP-1 Auto Mode",
+          "name": "BF2 RWP-1 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -977,7 +977,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-1 Mode",
+              "field": "BF2 RWP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -997,7 +997,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-1 Mode",
+              "field": "BF2 RWP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -1019,7 +1019,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-1 Mode",
+              "field": "BF2 RWP-1 Starter",
               "equals": "VFD"
             }
           ]
@@ -1034,7 +1034,7 @@
           "group": "BF2 RWP-3"
         },
         {
-          "name": "BF2 RWP-3 Mode",
+          "name": "BF2 RWP-3 Starter",
           "type": "toggle",
           "options": [
             "Star-Delta",
@@ -1043,7 +1043,7 @@
           "group": "BF2 RWP-3"
         },
         {
-          "name": "BF2 RWP-3 Auto Mode",
+          "name": "BF2 RWP-3 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -1070,7 +1070,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-3 Mode",
+              "field": "BF2 RWP-3 Starter",
               "equals": "VFD"
             }
           ]
@@ -1090,7 +1090,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-3 Mode",
+              "field": "BF2 RWP-3 Starter",
               "equals": "VFD"
             }
           ]
@@ -1112,7 +1112,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-3 Mode",
+              "field": "BF2 RWP-3 Starter",
               "equals": "VFD"
             }
           ]
@@ -1127,7 +1127,7 @@
           "group": "BF2 RWP-4"
         },
         {
-          "name": "BF2 RWP-4 Mode",
+          "name": "BF2 RWP-4 Starter",
           "type": "toggle",
           "options": [
             "Star-Delta",
@@ -1136,7 +1136,7 @@
           "group": "BF2 RWP-4"
         },
         {
-          "name": "BF2 RWP-4 Auto Mode",
+          "name": "BF2 RWP-4 Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -1163,7 +1163,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-4 Mode",
+              "field": "BF2 RWP-4 Starter",
               "equals": "VFD"
             }
           ]
@@ -1183,7 +1183,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-4 Mode",
+              "field": "BF2 RWP-4 Starter",
               "equals": "VFD"
             }
           ]
@@ -1205,7 +1205,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 RWP-4 Mode",
+              "field": "BF2 RWP-4 Starter",
               "equals": "VFD"
             }
           ]
@@ -1233,7 +1233,7 @@
           "group": "Main Pump"
         },
         {
-          "name": "Main Pump Auto Mode",
+          "name": "Main Pump Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -1258,7 +1258,7 @@
           "group": "Jockey Pump"
         },
         {
-          "name": "Jockey Pump Auto Mode",
+          "name": "Jockey Pump Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -1283,7 +1283,7 @@
           "group": "Diesel Pump"
         },
         {
-          "name": "Diesel Pump Auto Mode",
+          "name": "Diesel Pump Start Selection",
           "type": "toggle",
           "options": [
             "Auto",
@@ -1321,7 +1321,7 @@
           "group": "BF1 HBS"
         },
         {
-          "name": "BF1 HBS Mode",
+          "name": "BF1 HBS Starter",
           "type": "toggle",
           "options": [
             "Star Delta",
@@ -1330,11 +1330,26 @@
           "group": "BF1 HBS"
         },
         {
+          "name": "BF1 HBS Start Selection",
+          "type": "toggle",
+          "options": [
+            "Auto",
+            "Manual",
+            "Off"
+          ],
+          "warnOptions": [
+            "Manual",
+            "Off"
+          ],
+          "group": "BF1 HBS"
+        },
+        {
           "name": "BF1 HBS VFD Current (A)",
           "type": "numeric",
-          "normalRange": "Normal: 0–160 A",
-          "warningMax": 160.0,
-          "criticalMax": 190.0,
+          "normalRange": "Normal: 0–135 A (75 kW, 415V)",
+          "nominalValue": 115.0,
+          "warningMax": 135.0,
+          "criticalMax": 150.0,
           "group": "BF1 HBS",
           "showWhenAll": [
             {
@@ -1342,7 +1357,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 HBS Mode",
+              "field": "BF1 HBS Starter",
               "equals": "VFD"
             }
           ]
@@ -1350,11 +1365,11 @@
         {
           "name": "BF1 HBS VFD RPM",
           "type": "numeric",
-          "normalRange": "Normal: 500–990 RPM (Sync 1000)",
-          "nominalValue": 985.0,
-          "warningMin": 450.0,
-          "warningMax": 995.0,
-          "criticalMax": 1015.0,
+          "normalRange": "Normal: 450–895 RPM (Sync 900)",
+          "nominalValue": 885.0,
+          "warningMin": 400.0,
+          "warningMax": 900.0,
+          "criticalMax": 920.0,
           "group": "BF1 HBS",
           "showWhenAll": [
             {
@@ -1362,7 +1377,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 HBS Mode",
+              "field": "BF1 HBS Starter",
               "equals": "VFD"
             }
           ]
@@ -1384,7 +1399,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF1 HBS Mode",
+              "field": "BF1 HBS Starter",
               "equals": "VFD"
             }
           ]
@@ -1399,7 +1414,7 @@
           "group": "BF2 HBS"
         },
         {
-          "name": "BF2 HBS Mode",
+          "name": "BF2 HBS Starter",
           "type": "toggle",
           "options": [
             "Star Delta",
@@ -1408,11 +1423,26 @@
           "group": "BF2 HBS"
         },
         {
+          "name": "BF2 HBS Start Selection",
+          "type": "toggle",
+          "options": [
+            "Auto",
+            "Manual",
+            "Off"
+          ],
+          "warnOptions": [
+            "Manual",
+            "Off"
+          ],
+          "group": "BF2 HBS"
+        },
+        {
           "name": "BF2 HBS VFD Current (A)",
           "type": "numeric",
-          "normalRange": "Normal: 0–160 A",
-          "warningMax": 160.0,
-          "criticalMax": 190.0,
+          "normalRange": "Normal: 0–100 A (55 kW, 415V)",
+          "nominalValue": 85.0,
+          "warningMax": 100.0,
+          "criticalMax": 115.0,
           "group": "BF2 HBS",
           "showWhenAll": [
             {
@@ -1420,7 +1450,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 HBS Mode",
+              "field": "BF2 HBS Starter",
               "equals": "VFD"
             }
           ]
@@ -1428,11 +1458,11 @@
         {
           "name": "BF2 HBS VFD RPM",
           "type": "numeric",
-          "normalRange": "Normal: 500–990 RPM (Sync 1000)",
-          "nominalValue": 985.0,
-          "warningMin": 450.0,
-          "warningMax": 995.0,
-          "criticalMax": 1015.0,
+          "normalRange": "Normal: 450–895 RPM (Sync 900)",
+          "nominalValue": 885.0,
+          "warningMin": 400.0,
+          "warningMax": 900.0,
+          "criticalMax": 920.0,
           "group": "BF2 HBS",
           "showWhenAll": [
             {
@@ -1440,7 +1470,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 HBS Mode",
+              "field": "BF2 HBS Starter",
               "equals": "VFD"
             }
           ]
@@ -1462,7 +1492,7 @@
               "equals": "Running"
             },
             {
-              "field": "BF2 HBS Mode",
+              "field": "BF2 HBS Starter",
               "equals": "VFD"
             }
           ]
@@ -2550,47 +2580,58 @@
         {
           "name": "Small sterilised dressing (Qty)",
           "type": "stepper",
+          "minQty": 10,
           "group": "Dressings & Pads"
         },
         {
           "name": "Medium size sterilised dressing (Qty)",
           "type": "stepper",
+          "minQty": 8,
           "group": "Dressings & Pads"
         },
         {
           "name": "Large size sterilised dressing (Qty)",
           "type": "stepper",
+          "minQty": 5,
           "group": "Dressings & Pads"
         },
         {
           "name": "Large size sterilised burn dressing (Qty)",
           "type": "stepper",
+          "minQty": 5,
           "group": "Dressings & Pads"
         },
         {
           "name": "Packets (15g) of sterilised cotton wool (Qty)",
           "type": "stepper",
+          "minQty": 5,
           "group": "Dressings & Pads"
         },
         {
           "name": "Pieces of sterilised eye pads (Qty)",
           "type": "stepper",
+          "minQty": 5,
           "group": "Dressings & Pads"
         },
         {
           "name": "Scissors (Qty)",
           "type": "stepper",
-          "group": "Accessories"
-        },
-        {
-          "name": "Pack (20g) potassium permanganate crystals (Qty)",
-          "type": "stepper",
+          "minQty": 1,
           "group": "Accessories"
         },
         {
           "name": "First-aid leaflets (Qty)",
           "type": "stepper",
+          "minQty": 1,
           "group": "Accessories"
+        },
+        {
+          "name": "Pack (20g) potassium permanganate crystals (%)",
+          "type": "numeric",
+          "normalRange": "Normal: ≥ 30%",
+          "warningMin": 30.0,
+          "criticalMin": 10.0,
+          "group": "Solutions & Ointments"
         },
         {
           "name": "Cetrimide solution (1%) / Antiseptic (%)",
@@ -2648,12 +2689,18 @@
         {
           "name": "EV Charger Consumption (kWh)",
           "type": "numeric",
-          "group": "Energy"
+          "onlyShifts": [
+            "AS"
+          ],
+          "group": "Energy (A-Shift Only)"
         },
         {
           "name": "Daily Consumption (kWh)",
           "type": "numeric",
-          "group": "Energy"
+          "onlyShifts": [
+            "AS"
+          ],
+          "group": "Energy (A-Shift Only)"
         },
         {
           "name": "CT Motor 1 Space Heater Status",

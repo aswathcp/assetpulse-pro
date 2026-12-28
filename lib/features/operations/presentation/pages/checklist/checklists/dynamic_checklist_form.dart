@@ -156,12 +156,13 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
       final latestFields =
           latestEntry.value['fields'] as Map<String, dynamic>? ?? {};
 
-      // Build oldest -> newest trend lists for numeric fields
+      // Build oldest -> newest trend lists for numeric & stepper fields
       final trends = <String, List<double>>{};
       for (final entry in recent5.reversed) {
         final fields = entry.value['fields'] as Map<String, dynamic>? ?? {};
         for (final f in _fieldByName.entries) {
-          if ((f.value['type'] ?? '') != 'numeric') continue;
+          final fType = (f.value['type'] ?? '').toString();
+          if (fType != 'numeric' && fType != 'stepper') continue;
           final raw = fields[f.key];
           final numVal = raw is num
               ? raw.toDouble()
@@ -363,9 +364,22 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
     }
   }
 
-  /// Checks conditional visibility (`showWhenField` / `showWhenEquals` and/or `showWhenAll`),
+  /// Checks shift restriction (`onlyShifts`) and conditional visibility
+  /// (`showWhenField` / `showWhenEquals` and/or `showWhenAll`),
   /// recursively verifying parent field visibility as well.
   bool _isFieldVisible(Map<String, dynamic> f, [Set<String>? visited]) {
+    final onlyShifts = (f['onlyShifts'] as List?)
+        ?.map((e) => e.toString().trim().toUpperCase())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (onlyShifts != null && onlyShifts.isNotEmpty) {
+      final activeShift = (widget.existingSubmission?['shift']?.toString().trim().isNotEmpty == true
+              ? widget.existingSubmission!['shift'].toString().trim()
+              : WorkShiftHelper.resolveCurrentShift(DateTime.now()).name)
+          .toUpperCase();
+      if (!onlyShifts.contains(activeShift)) return false;
+    }
+
     final seen = visited ?? <String>{};
     final currentName = (f['name'] ?? '').toString();
     if (currentName.isNotEmpty && !seen.add(currentName)) return true;
@@ -882,7 +896,7 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
       }
       return fieldWidget;
     } else if (type == 'stepper') {
-      return _buildStepperField(name);
+      return _buildStepperField(f);
     } else if (type == 'personnel') {
       return _buildPersonnelField(name, (f['role'] ?? '').toString());
     } else {
@@ -890,23 +904,100 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
     }
   }
 
-  Widget _buildStepperField(String name) {
+  Widget _buildStepperField(Map<String, dynamic> f) {
+    final name = (f['name'] ?? '').toString();
+    final minQty = (f['minQty'] as num?)?.toInt();
     final controller = _getController(name, initialText: '0');
     final current = int.tryParse(controller.text.trim()) ?? 0;
+    final prevVal = _lastNumericByField[name]?.round();
+    final delta = prevVal != null ? current - prevVal : null;
+    final isLow = minQty != null && current < minQty;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: isLow
+            ? Colors.red.withValues(alpha: 0.08)
+            : Colors.white.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        border: Border.all(
+          color: isLow
+              ? Colors.redAccent.withValues(alpha: 0.7)
+              : Colors.white.withValues(alpha: 0.14),
+        ),
       ),
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              name,
-              style: const TextStyle(color: Colors.white, fontSize: 13.5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                ),
+                if (minQty != null || prevVal != null) ...[
+                  const SizedBox(height: 3),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (minQty != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: (isLow
+                                    ? Colors.redAccent
+                                    : Colors.greenAccent)
+                                .withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: (isLow
+                                      ? Colors.redAccent
+                                      : Colors.greenAccent)
+                                  .withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: Text(
+                            isLow ? 'LOW (Min: $minQty)' : 'Normal: ≥ $minQty',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              color: isLow
+                                  ? Colors.redAccent
+                                  : Colors.greenAccent,
+                            ),
+                          ),
+                        ),
+                      if (prevVal != null)
+                        Text(
+                          'Last: $prevVal',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.white54,
+                          ),
+                        ),
+                      if (delta != null)
+                        Text(
+                          delta == 0
+                              ? '±0'
+                              : (delta > 0 ? '+$delta ▲' : '$delta ▼'),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: delta == 0
+                                ? Colors.white38
+                                : (delta > 0
+                                    ? Colors.greenAccent
+                                    : Colors.orangeAccent),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
             ),
           ),
           IconButton(
@@ -1216,7 +1307,7 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
               elevation: 2,
             ),
             icon: const Icon(Icons.check_circle_outline, size: 20),
-            label: const Text('SUBMIT LOG',
+            label: const Text('SUBMIT CHECKLIST',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             onPressed: _isSubmitting ? null : _submitChecklist,
           ),
@@ -1527,63 +1618,94 @@ class _HealthAwareNumericFieldState extends State<_HealthAwareNumericField> {
           ),
         ],
         if (limitsDetails.isNotEmpty ||
-            widget.trendValues.length >= 2 ||
+            widget.trendValues.isNotEmpty ||
             widget.previousValue != null) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Padding(
-            padding: const EdgeInsets.only(left: 4, right: 4),
-            child: Row(
+            padding: const EdgeInsets.only(left: 4, right: 2),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 if (limitsDetails.isNotEmpty)
-                  Expanded(
-                    child: Text(
-                      limitsDetails.join('  •  '),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: statusColor ?? Colors.grey.shade400,
-                        fontWeight:
-                            statusColor != null ? FontWeight.w500 : FontWeight.normal,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  )
-                else
-                  const Spacer(),
-                if (widget.trendValues.length >= 2) ...[
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 44,
-                    height: 14,
-                    child: CustomPaint(
-                      painter: _MiniSparklinePainter(
-                        values: widget.trendValues,
-                        color: statusColor ?? Colors.cyanAccent,
-                      ),
+                  Text(
+                    limitsDetails.join('  •  '),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: statusColor ?? Colors.grey.shade400,
+                      fontWeight:
+                          statusColor != null ? FontWeight.w500 : FontWeight.normal,
                     ),
                   ),
-                ],
-                if (val != null && widget.previousValue != null) ...[
-                  const SizedBox(width: 6),
-                  Builder(
-                    builder: (_) {
-                      final delta = val - widget.previousValue!;
-                      final sign = delta > 0 ? '+' : '';
-                      final deltaColor = delta == 0
-                          ? Colors.white54
-                          : (delta > 0 ? Colors.amberAccent : Colors.lightBlueAccent);
-                      return Text(
-                        delta == 0
-                            ? '= prev'
-                            : '$sign${delta.toStringAsFixed(delta.abs() >= 10 ? 1 : 2)}',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: deltaColor,
-                        ),
-                      );
-                    },
+                if (widget.trendValues.isNotEmpty || widget.previousValue != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: (statusColor ?? Colors.cyanAccent)
+                            .withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.trendValues.isNotEmpty) ...[
+                          SizedBox(
+                            width: 56,
+                            height: 16,
+                            child: CustomPaint(
+                              painter: _MiniSparklinePainter(
+                                values: widget.trendValues,
+                                color: statusColor ?? Colors.cyanAccent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        if (widget.previousValue != null) ...[
+                          Text(
+                            'Last: ${widget.previousValue!.toStringAsFixed(widget.previousValue!.abs() >= 10 ? 1 : 2)}',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Colors.white70,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                        if (val != null && widget.previousValue != null) ...[
+                          const SizedBox(width: 6),
+                          Builder(
+                            builder: (_) {
+                              final delta = val - widget.previousValue!;
+                              final sign = delta > 0 ? '+' : '';
+                              final deltaColor = delta == 0
+                                  ? Colors.white54
+                                  : (delta > 0
+                                      ? Colors.amberAccent
+                                      : Colors.lightBlueAccent);
+                              final arrow = delta == 0
+                                  ? ''
+                                  : (delta > 0 ? ' ▲' : ' ▼');
+                              return Text(
+                                delta == 0
+                                    ? '±0'
+                                    : '$sign${delta.toStringAsFixed(delta.abs() >= 10 ? 1 : 2)}$arrow',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: deltaColor,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                ],
               ],
             ),
           ),
@@ -1604,7 +1726,27 @@ class _MiniSparklinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (values.length < 2) return;
+    if (values.isEmpty) return;
+
+    // Subtle baseline
+    final basePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.14)
+      ..strokeWidth = 0.8;
+    canvas.drawLine(
+      Offset(0, size.height / 2),
+      Offset(size.width, size.height / 2),
+      basePaint,
+    );
+
+    if (values.length == 1) {
+      canvas.drawCircle(
+        Offset(size.width * 0.5, size.height / 2),
+        2.5,
+        Paint()..color = color,
+      );
+      return;
+    }
+
     double minV = values.first;
     double maxV = values.first;
     for (final v in values) {
@@ -1613,10 +1755,13 @@ class _MiniSparklinePainter extends CustomPainter {
     }
     final span = (maxV - minV) == 0 ? 1.0 : (maxV - minV);
     final path = Path();
+    final points = <Offset>[];
     for (int i = 0; i < values.length; i++) {
-      final x = (i / (values.length - 1)) * size.width;
-      final norm = (values[i] - minV) / span;
-      final y = size.height - (norm * (size.height - 2) + 1);
+      final x = 2 + (i / (values.length - 1)) * (size.width - 4);
+      final norm = (maxV - minV) == 0 ? 0.5 : (values[i] - minV) / span;
+      final y = size.height - (norm * (size.height - 5) + 2.5);
+      final pt = Offset(x, y);
+      points.add(pt);
       if (i == 0) {
         path.moveTo(x, y);
       } else {
@@ -1624,18 +1769,19 @@ class _MiniSparklinePainter extends CustomPainter {
       }
     }
     final linePaint = Paint()
-      ..color = color.withValues(alpha: 0.85)
-      ..strokeWidth = 1.4
+      ..color = color.withValues(alpha: 0.9)
+      ..strokeWidth = 1.6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, linePaint);
 
-    // Highlight latest point
-    final lastX = size.width;
-    final lastNorm = (values.last - minV) / span;
-    final lastY = size.height - (lastNorm * (size.height - 2) + 1);
-    canvas.drawCircle(Offset(lastX, lastY), 2.0, Paint()..color = color);
+    // Draw subtle dots for earlier shifts and highlight latest point
+    final dotPaint = Paint()..color = color.withValues(alpha: 0.65);
+    for (int i = 0; i < points.length - 1; i++) {
+      canvas.drawCircle(points[i], 1.5, dotPaint);
+    }
+    canvas.drawCircle(points.last, 2.6, Paint()..color = color);
   }
 
   @override

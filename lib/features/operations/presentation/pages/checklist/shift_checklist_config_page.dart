@@ -86,11 +86,11 @@ List<Map<String, dynamic>> _starterFieldsForType(String type) {
     case 'motor_status':
       return [
         {'name': 'Pump-1 Running', 'type': 'toggle', 'options': ['Running', 'Stopped'], 'group': 'Pump-1'},
-        {'name': 'Pump-1 Mode', 'type': 'toggle', 'options': ['Star-Delta', 'VFD'], 'group': 'Pump-1', 'showWhenField': 'Pump-1 Running', 'showWhenEquals': 'Running'},
+        {'name': 'Pump-1 Starter', 'type': 'toggle', 'options': ['Star-Delta', 'VFD'], 'group': 'Pump-1'},
+        {'name': 'Pump-1 Start Selection', 'type': 'toggle', 'options': ['Auto', 'Manual', 'Off'], 'warnOptions': ['Manual', 'Off'], 'group': 'Pump-1'},
         {'name': 'Pump-1 Current (A)', 'type': 'numeric', 'normalRange': 'Normal: 0–150 A', 'warningMax': 150.0, 'criticalMax': 180.0, 'group': 'Pump-1', 'showWhenField': 'Pump-1 Running', 'showWhenEquals': 'Running'},
-        {'name': 'Pump-1 VFD Frequency (Hz)', 'type': 'numeric', 'normalRange': 'Normal: 25–50 Hz', 'warningMin': 20.0, 'warningMax': 50.5, 'group': 'Pump-1', 'showWhenField': 'Pump-1 Mode', 'showWhenEquals': 'VFD'},
-        {'name': 'Pump-1 VFD Drive Temp (°C)', 'type': 'numeric', 'normalRange': 'Normal: < 55°C', 'warningMax': 55.0, 'criticalMax': 65.0, 'group': 'Pump-1', 'showWhenField': 'Pump-1 Mode', 'showWhenEquals': 'VFD'},
-        {'name': 'Pump-1 VFD Fan Status', 'type': 'toggle', 'options': ['Running', 'Stopped'], 'warnOptions': ['Stopped'], 'group': 'Pump-1', 'showWhenField': 'Pump-1 Mode', 'showWhenEquals': 'VFD'},
+        {'name': 'Pump-1 VFD RPM', 'type': 'numeric', 'normalRange': 'Normal: 700–1490 RPM (Sync 1500)', 'warningMin': 650.0, 'warningMax': 1495.0, 'criticalMax': 1510.0, 'group': 'Pump-1', 'showWhenAll': [{'field': 'Pump-1 Running', 'equals': 'Running'}, {'field': 'Pump-1 Starter', 'equals': 'VFD'}]},
+        {'name': 'Pump-1 VFD Fan Status', 'type': 'toggle', 'options': ['Running', 'Stopped'], 'warnOptions': ['Stopped'], 'group': 'Pump-1', 'showWhenAll': [{'field': 'Pump-1 Running', 'equals': 'Running'}, {'field': 'Pump-1 Starter', 'equals': 'VFD'}]},
       ];
     case 'battery_charger':
       return [

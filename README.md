@@ -86,7 +86,7 @@ firebase deploy --only hosting
 
 ## Automated GitHub Releases (CI/CD)
 
-Pushing a version tag matching `v*` (for example `v2.7.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which automatically builds:
+Pushing a version tag matching `v*` (for example `v2.7.1`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which automatically builds:
 - `AssetPulse-Pro-<tag>-android.apk`
 - `AssetPulse-Pro-<tag>-web.zip`
 - `AssetPulse-Pro-<tag>-linux.tar.gz`
@@ -102,8 +102,8 @@ To cut a new release:
 3. Commit, tag, and push:
    ```bash
    git add -A
-   git commit -m "chore(release): v2.7.0"
-   git tag v2.7.0
+   git commit -m "chore(release): v2.7.1"
+   git tag v2.7.1
    git push origin main --tags
    ```
 
