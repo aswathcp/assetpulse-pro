@@ -437,11 +437,17 @@ class SldNodeDetailSheet extends StatelessWidget {
         } else if (k == 'primarySourceFeederId') {
           label = 'Source Feeder';
           val = '$v';
+        } else if (k == 'secondaryTargetPanelIds') {
+          label = 'Secondary Target(s)';
+          val = (v is List) ? v.join(', ') : '$v';
+        } else if (k == 'tertiaryTargetPanelIds') {
+          label = 'Tertiary Target(s)';
+          val = (v is List) ? v.join(', ') : '$v';
         } else if (k == 'secondaryTargetPanelId') {
-          label = 'Secondary Target';
+          label = 'Secondary Target (Legacy)';
           val = '$v';
         } else if (k == 'tertiaryTargetPanelId') {
-          label = 'Tertiary Target';
+          label = 'Tertiary Target (Legacy)';
           val = '$v';
         } else if (k == 'voltageLevel') {
           label = 'Voltage Level';

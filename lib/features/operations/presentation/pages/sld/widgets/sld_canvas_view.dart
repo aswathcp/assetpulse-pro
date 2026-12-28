@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:asset_pulse_pro/core/constants/app_colors.dart';
 import 'package:asset_pulse_pro/core/services/power_flow_service.dart';
 import 'package:asset_pulse_pro/features/assets/data/models/asset_model.dart';
+import 'package:asset_pulse_pro/features/assets/data/models/transformer_model.dart';
 
 enum CanvasFlowMode {
   streamStepper, // Interactive Step-by-Step Upstream & Downstream Focus
@@ -260,14 +261,14 @@ class _SldCanvasViewState extends State<SldCanvasView> {
               : srcFeeder;
           if (up != null) upstreamNodes.add(up);
         }
-        final secTarget = activeNode.details['secondaryTargetPanelId']?.toString();
-        final tertTarget = activeNode.details['tertiaryTargetPanelId']?.toString();
-        if (secTarget != null) {
-          final p = widget.hierarchy.findNode(secTarget);
-          if (p != null) downstreamPanels.add(p);
-        }
-        if (tertTarget != null) {
-          final p = widget.hierarchy.findNode(tertTarget);
+        final secTargets = TransformerModel.parsePanelIds(
+          activeNode.details['secondaryTargetPanelIds'] ?? activeNode.details['secondaryTargetPanelId'],
+        );
+        final tertTargets = TransformerModel.parsePanelIds(
+          activeNode.details['tertiaryTargetPanelIds'] ?? activeNode.details['tertiaryTargetPanelId'],
+        );
+        for (final target in [...secTargets, ...tertTargets]) {
+          final p = widget.hierarchy.findNode(target);
           if (p != null && !downstreamPanels.contains(p)) downstreamPanels.add(p);
         }
       }
@@ -1952,7 +1953,9 @@ class _SldCanvasViewState extends State<SldCanvasView> {
               _buildWindingBranchCard(
                 context,
                 title: 'Y SECONDARY (${routing.secondaryVoltage})',
-                targetPanelId: routing.secondaryTargetPanelId,
+                targetPanelId: routing.secondaryTargetPanelIds.isNotEmpty
+                    ? routing.secondaryTargetPanelIds.join(', ')
+                    : null,
                 targetSection: routing.secondaryTargetSection,
                 color: secColor,
                 isCurrentSld: routing.isSecondaryConnectedToCurrent,
@@ -1977,7 +1980,9 @@ class _SldCanvasViewState extends State<SldCanvasView> {
                       _buildWindingBranchCard(
                         context,
                         title: 'Y SECONDARY (${routing.secondaryVoltage})',
-                        targetPanelId: routing.secondaryTargetPanelId,
+                        targetPanelId: routing.secondaryTargetPanelIds.isNotEmpty
+                            ? routing.secondaryTargetPanelIds.join(', ')
+                            : null,
                         targetSection: routing.secondaryTargetSection,
                         color: secColor,
                         isCurrentSld: routing.isSecondaryConnectedToCurrent,
@@ -1988,7 +1993,9 @@ class _SldCanvasViewState extends State<SldCanvasView> {
                       _buildWindingBranchCard(
                         context,
                         title: 'Y TERTIARY (${routing.tertiaryVoltage})',
-                        targetPanelId: routing.tertiaryTargetPanelId,
+                        targetPanelId: routing.tertiaryTargetPanelIds.isNotEmpty
+                            ? routing.tertiaryTargetPanelIds.join(', ')
+                            : null,
                         targetSection: routing.tertiaryTargetSection,
                         color: tertColor,
                         isCurrentSld: routing.isTertiaryConnectedToCurrent,
@@ -2147,32 +2154,29 @@ class _SldCanvasViewState extends State<SldCanvasView> {
           color: Colors.green,
         ),
         const SizedBox(height: 10),
-        // Downstream targets row with sections and winding designations
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        // Downstream targets row with sections and winding designations (supports multiple panels)
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 16,
+          runSpacing: 12,
           children: [
-            if (routing.secondaryTargetPanelId != null && routing.secondaryTargetPanelId!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _buildDownstreamPanelTargetCard(
-                  context,
-                  routing.secondaryTargetPanelId!,
-                  isDark,
-                  customSection: routing.secondaryTargetSection,
-                  windingLabel: 'Secondary (${routing.secondaryVoltage})',
-                ),
+            for (final secId in routing.secondaryTargetPanelIds)
+              _buildDownstreamPanelTargetCard(
+                context,
+                secId,
+                isDark,
+                customSection: routing.secondaryTargetSection,
+                windingLabel: 'Secondary (${routing.secondaryVoltage})',
               ),
-            if (routing.hasTertiary && routing.tertiaryTargetPanelId != null && routing.tertiaryTargetPanelId!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _buildDownstreamPanelTargetCard(
+            if (routing.hasTertiary)
+              for (final tertId in routing.tertiaryTargetPanelIds)
+                _buildDownstreamPanelTargetCard(
                   context,
-                  routing.tertiaryTargetPanelId!,
+                  tertId,
                   isDark,
                   customSection: routing.tertiaryTargetSection,
                   windingLabel: 'Tertiary (${routing.tertiaryVoltage})',
                 ),
-              ),
           ],
         ),
       ],
@@ -3312,11 +3316,11 @@ class _SldCanvasViewState extends State<SldCanvasView> {
                 ),
                 child: Column(
                   children: [
-                    if (routing.secondaryTargetPanelId != null && routing.secondaryTargetPanelId!.isNotEmpty)
+                    for (final secId in routing.secondaryTargetPanelIds)
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
-                          widget.onActivePanelChanged(routing.secondaryTargetPanelId!);
+                          widget.onActivePanelChanged(secId);
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 2),
@@ -3326,7 +3330,7 @@ class _SldCanvasViewState extends State<SldCanvasView> {
                               const SizedBox(width: 2),
                               Expanded(
                                 child: Text(
-                                  'Sec: ${routing.secondaryTargetPanelId} [${routing.secondaryTargetSection}]',
+                                  'Sec: $secId [${routing.secondaryTargetSection}]',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: isDark ? Colors.amberAccent : Colors.amber.shade900),
@@ -3336,42 +3340,47 @@ class _SldCanvasViewState extends State<SldCanvasView> {
                           ),
                         ),
                       ),
-                    if (routing.hasTertiary && routing.tertiaryTargetPanelId != null && routing.tertiaryTargetPanelId!.isNotEmpty)
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          widget.onActivePanelChanged(routing.tertiaryTargetPanelId!);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.subdirectory_arrow_right, size: 10, color: Colors.cyan),
-                              const SizedBox(width: 2),
-                              Expanded(
-                                child: Text(
-                                  'Tert: ${routing.tertiaryTargetPanelId} [${routing.tertiaryTargetSection}]',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: isDark ? Colors.cyanAccent : Colors.cyan.shade900),
+                    if (routing.hasTertiary)
+                      for (final tertId in routing.tertiaryTargetPanelIds)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            widget.onActivePanelChanged(tertId);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.subdirectory_arrow_right, size: 10, color: Colors.cyan),
+                                const SizedBox(width: 2),
+                                Expanded(
+                                  child: Text(
+                                    'Tert: $tertId [${routing.tertiaryTargetSection}]',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: isDark ? Colors.cyanAccent : Colors.cyan.shade900),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
                   ],
                 ),
               ),
               const SizedBox(height: 6),
-              // Step Down button: opens branch selector or steps down to single branch
+              // Step Down button: opens branch selector if multiple targets exist
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
-                  if (routing.hasTertiary && routing.tertiaryTargetPanelId != null && routing.tertiaryTargetPanelId!.isNotEmpty) {
+                  final totalTargets = routing.secondaryTargetPanelIds.length +
+                      (routing.hasTertiary ? routing.tertiaryTargetPanelIds.length : 0);
+                  if (totalTargets > 1) {
                     _showBranchStepDownSheet(context, dsPanel, routing, isDark);
                   } else if (routing.secondaryTargetPanelId != null && routing.secondaryTargetPanelId!.isNotEmpty) {
                     widget.onActivePanelChanged(routing.secondaryTargetPanelId!);
+                  } else if (routing.hasTertiary && routing.tertiaryTargetPanelId != null && routing.tertiaryTargetPanelId!.isNotEmpty) {
+                    widget.onActivePanelChanged(routing.tertiaryTargetPanelId!);
                   }
                 },
                 child: Container(
@@ -3562,29 +3571,32 @@ class _SldCanvasViewState extends State<SldCanvasView> {
               ),
               const SizedBox(height: 16),
 
-              // Option 1: Secondary Winding
-              if (routing.secondaryTargetPanelId != null && routing.secondaryTargetPanelId!.isNotEmpty)
+              // Secondary Winding Targets
+              for (final secId in routing.secondaryTargetPanelIds) ...[
                 _buildBranchSelectionTile(
                   ctx,
                   title: 'Secondary Winding (${routing.secondaryVoltage})',
-                  targetPanelId: routing.secondaryTargetPanelId!,
+                  targetPanelId: secId,
                   targetSection: routing.secondaryTargetSection,
                   color: Colors.amber.shade700,
                   isDark: isDark,
                 ),
+                const SizedBox(height: 10),
+              ],
 
-              const SizedBox(height: 10),
-
-              // Option 2: Tertiary Winding
-              if (routing.hasTertiary && routing.tertiaryTargetPanelId != null && routing.tertiaryTargetPanelId!.isNotEmpty)
-                _buildBranchSelectionTile(
-                  ctx,
-                  title: 'Tertiary Winding (${routing.tertiaryVoltage})',
-                  targetPanelId: routing.tertiaryTargetPanelId!,
-                  targetSection: routing.tertiaryTargetSection,
-                  color: Colors.cyan,
-                  isDark: isDark,
-                ),
+              // Tertiary Winding Targets
+              if (routing.hasTertiary)
+                for (final tertId in routing.tertiaryTargetPanelIds) ...[
+                  _buildBranchSelectionTile(
+                    ctx,
+                    title: 'Tertiary Winding (${routing.tertiaryVoltage})',
+                    targetPanelId: tertId,
+                    targetSection: routing.tertiaryTargetSection,
+                    color: Colors.cyan,
+                    isDark: isDark,
+                  ),
+                  const SizedBox(height: 10),
+                ],
 
               const SizedBox(height: 12),
             ],
@@ -4381,17 +4393,17 @@ class _SldCanvasViewState extends State<SldCanvasView> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Secondary ➔ ${routing.secondaryTargetPanelId ?? "Downstream"}',
+                  'Secondary ➔ ${routing.secondaryTargetPanelIds.isNotEmpty ? routing.secondaryTargetPanelIds.join(", ") : "Downstream"}',
                   style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF10B981)),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (hasTert) ...[
                   const SizedBox(height: 2),
                   Text(
-                    'Tertiary ➔ ${routing.tertiaryTargetPanelId ?? "Downstream"}',
+                    'Tertiary ➔ ${routing.tertiaryTargetPanelIds.isNotEmpty ? routing.tertiaryTargetPanelIds.join(", ") : "Downstream"}',
                     style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.blueAccent),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],

@@ -9,8 +9,8 @@ class TransformerModel {
   final String secondaryVoltage; // e.g. '3.3kV' or '415V'
   final String? tertiaryVoltage; // e.g. '415V' for three-winding
   final String? primarySourceFeederId; // HT Feeder feeding this transformer
-  final String? secondaryTargetPanelId; // Panel fed by secondary (e.g. PCC-01)
-  final String? tertiaryTargetPanelId;  // Panel fed by tertiary (e.g. 3.3kV Switchgear)
+  final List<String> secondaryTargetPanelIds; // Panels fed by secondary (e.g. ['PCC-01', 'PCC-02'])
+  final List<String> tertiaryTargetPanelIds;  // Panels fed by tertiary (e.g. ['3.3kV-SWG-1'])
   final String locationId; // Physical area / yard (e.g. SUBSTATION-YARD)
   final String plantId;
   final String unitId;
@@ -28,8 +28,10 @@ class TransformerModel {
     required this.secondaryVoltage,
     this.tertiaryVoltage,
     this.primarySourceFeederId,
-    this.secondaryTargetPanelId,
-    this.tertiaryTargetPanelId,
+    List<String>? secondaryTargetPanelIds,
+    String? secondaryTargetPanelId,
+    List<String>? tertiaryTargetPanelIds,
+    String? tertiaryTargetPanelId,
     required this.locationId,
     required this.plantId,
     required this.unitId,
@@ -37,11 +39,68 @@ class TransformerModel {
     this.createdBy,
     this.modifiedAt,
     this.modifiedBy,
-  });
+  })  : secondaryTargetPanelIds = secondaryTargetPanelIds ??
+            parsePanelIds(secondaryTargetPanelId),
+        tertiaryTargetPanelIds = tertiaryTargetPanelIds ??
+            parsePanelIds(tertiaryTargetPanelId);
 
   bool get isThreeWinding => windingType.toLowerCase().contains('three');
 
+  /// Backward-compatible single-item getters (return first linked panel or null).
+  String? get secondaryTargetPanelId =>
+      secondaryTargetPanelIds.isNotEmpty ? secondaryTargetPanelIds.first : null;
+  String? get tertiaryTargetPanelId =>
+      tertiaryTargetPanelIds.isNotEmpty ? tertiaryTargetPanelIds.first : null;
+
+  /// Parses a List or comma/semicolon-separated String into clean unique panel IDs.
+  static List<String> parsePanelIds(dynamic raw) {
+    if (raw == null) return const [];
+    final List<String> result = [];
+    void addToken(String token) {
+      final clean = token.trim();
+      if (clean.isEmpty || clean.toLowerCase() == 'none') return;
+      if (!result.contains(clean)) result.add(clean);
+    }
+
+    if (raw is Iterable) {
+      for (final item in raw) {
+        if (item == null) continue;
+        final s = item.toString();
+        if (s.contains(',') || s.contains(';')) {
+          for (final part in s.split(RegExp(r'[,;]'))) {
+            addToken(part);
+          }
+        } else {
+          addToken(s);
+        }
+      }
+      return result;
+    }
+
+    final str = raw.toString();
+    for (final part in str.split(RegExp(r'[,;]'))) {
+      addToken(part);
+    }
+    return result;
+  }
+
+  /// Convenience helper for parsing prefixed panel IDs (adds `PLANT-UNIT-` if missing).
+  static List<String> parseAndPrefixPanelIds(
+    dynamic raw,
+    String plantId,
+    String unitId,
+    String Function(String id, String p, String u) prefixFn,
+  ) {
+    return parsePanelIds(raw).map((id) => prefixFn(id, plantId, unitId)).toSet().toList();
+  }
+
   factory TransformerModel.fromMap(Map<String, dynamic> map, String id) {
+    final secIds = parsePanelIds(
+      map['secondaryTargetPanelIds'] ?? map['secondaryTargetPanelId'],
+    );
+    final tertIds = parsePanelIds(
+      map['tertiaryTargetPanelIds'] ?? map['tertiaryTargetPanelId'],
+    );
     return TransformerModel(
       id: id,
       name: map['name'] ?? '',
@@ -53,8 +112,8 @@ class TransformerModel {
       secondaryVoltage: map['secondaryVoltage'] ?? '415V',
       tertiaryVoltage: map['tertiaryVoltage'],
       primarySourceFeederId: map['primarySourceFeederId'],
-      secondaryTargetPanelId: map['secondaryTargetPanelId'],
-      tertiaryTargetPanelId: map['tertiaryTargetPanelId'],
+      secondaryTargetPanelIds: secIds,
+      tertiaryTargetPanelIds: tertIds,
       locationId: map['locationId'] ?? '',
       plantId: map['plantId'] ?? '',
       unitId: map['unitId'] ?? '',
@@ -74,6 +133,9 @@ class TransformerModel {
       'secondaryVoltage': secondaryVoltage,
       'tertiaryVoltage': tertiaryVoltage,
       'primarySourceFeederId': primarySourceFeederId,
+      'secondaryTargetPanelIds': secondaryTargetPanelIds,
+      'tertiaryTargetPanelIds': tertiaryTargetPanelIds,
+      // Keep legacy single-value fields synced for backward compatibility
       'secondaryTargetPanelId': secondaryTargetPanelId,
       'tertiaryTargetPanelId': tertiaryTargetPanelId,
       'locationId': locationId,

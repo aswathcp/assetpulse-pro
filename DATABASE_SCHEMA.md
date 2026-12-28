@@ -39,6 +39,14 @@ The specific switch, breaker, or IO channel providing power/control from a `Pane
 - **Fields**: *[Standard Audit Fields]* + `panelId` (Required)
 - **Types**: `motor_feeder`, `welding_outlet`, `power_outlet`, `vfd_feeder`, `io_channel`, `lighting_circuit`
 
+### Level 3.5 (Optional): `transformers` (Power & Distribution Transformers)
+Step-down transformers linking upstream HT feeders to one or more downstream secondary/tertiary switchboards.
+- **Fields**: *[Standard Audit Fields]* + `windingType` (`two_winding` | `three_winding`), `ratingKva`, `primaryVoltage`, `secondaryVoltage`, `tertiaryVoltage?`, `locationId`, `plantId`, `unitId`
+- **Relational Links**:
+  - `primarySourceFeederId` (Optional upstream HT feeder)
+  - `secondaryTargetPanelIds` (`List<String>` — supports multiple panels fed by the secondary winding; legacy single `secondaryTargetPanelId` kept synced)
+  - `tertiaryTargetPanelIds` (`List<String>` — supports multiple panels fed by the tertiary winding; legacy single `tertiaryTargetPanelId` kept synced)
+
 ### Level 4: `master_equipments` (Functional Equipments & Utility Bases)
 The systemic function, assembly, or physical utility box.
 - **Fields**: *[Standard Audit Fields]* + `unitId`, `businessId`, `plantId`

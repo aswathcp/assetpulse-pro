@@ -309,10 +309,10 @@ class PowerFlowHierarchy {
         final incRaw = inc.rawId.toUpperCase();
         for (final tr in transformers) {
           final routing = getTransformerRouting(tr);
-          final secMatch = routing.secondaryTargetPanelId == parentPanel.id ||
-              routing.secondaryTargetPanelId == parentPanel.rawId;
-          final tertMatch = routing.tertiaryTargetPanelId == parentPanel.id ||
-              routing.tertiaryTargetPanelId == parentPanel.rawId;
+          final secMatch = routing.secondaryTargetPanelIds.contains(parentPanel.id) ||
+              routing.secondaryTargetPanelIds.contains(parentPanel.rawId);
+          final tertMatch = routing.tertiaryTargetPanelIds.contains(parentPanel.id) ||
+              routing.tertiaryTargetPanelIds.contains(parentPanel.rawId);
 
           if (secMatch || tertMatch) {
             final isSec1 = incSec.contains('SEC-1') ||
@@ -647,10 +647,16 @@ class PowerFlowHierarchy {
 
     // Also check if any transformer outputs to this panel (secondary or tertiary winding)
     for (final tr in transformers) {
-      final sec = tr.details['secondaryTargetPanelId']?.toString();
-      final tert = tr.details['tertiaryTargetPanelId']?.toString();
-      if ((sec != null && (sec == panelNode.id || sec == panelNode.rawId)) ||
-          (tert != null && (tert == panelNode.id || tert == panelNode.rawId))) {
+      final secList = TransformerModel.parsePanelIds(
+        tr.details['secondaryTargetPanelIds'] ?? tr.details['secondaryTargetPanelId'],
+      );
+      final tertList = TransformerModel.parsePanelIds(
+        tr.details['tertiaryTargetPanelIds'] ?? tr.details['tertiaryTargetPanelId'],
+      );
+      if (secList.contains(panelNode.id) ||
+          secList.contains(panelNode.rawId) ||
+          tertList.contains(panelNode.id) ||
+          tertList.contains(panelNode.rawId)) {
         if (seenIds.add(tr.id)) {
           sources.add(tr);
         }
@@ -770,7 +776,10 @@ class PowerFlowHierarchy {
         ? '${priSrcPnl.rawId} ➔ ${priSrcFdr?.rawId ?? priSrcFdrId}'
         : (priSrcFdrId ?? 'HT GRID UTILITY');
 
-    final secTgtPnlId = xfmr.details['secondaryTargetPanelId']?.toString();
+    final secTgtPnlIds = TransformerModel.parsePanelIds(
+      xfmr.details['secondaryTargetPanelIds'] ?? xfmr.details['secondaryTargetPanelId'],
+    );
+    final secTgtPnlId = secTgtPnlIds.isNotEmpty ? secTgtPnlIds.first : null;
     final secTgtPnl = secTgtPnlId != null ? findNode(secTgtPnlId) : null;
     String secSection = 'SEC-1';
     if (secTgtPnl != null) {
@@ -792,7 +801,10 @@ class PowerFlowHierarchy {
       }
     }
 
-    final tertTgtPnlId = xfmr.details['tertiaryTargetPanelId']?.toString();
+    final tertTgtPnlIds = TransformerModel.parsePanelIds(
+      xfmr.details['tertiaryTargetPanelIds'] ?? xfmr.details['tertiaryTargetPanelId'],
+    );
+    final tertTgtPnlId = tertTgtPnlIds.isNotEmpty ? tertTgtPnlIds.first : null;
     final tertTgtPnl = tertTgtPnlId != null ? findNode(tertTgtPnlId) : null;
     String tertSection = 'SEC-2';
     if (tertTgtPnl != null) {
@@ -818,15 +830,21 @@ class PowerFlowHierarchy {
 
     final currentClean = currentPanelId != null ? HierarchyService.stripPrefix(currentPanelId, '', '') : null;
     final isSecCurrent = currentPanelId != null &&
-        (secTgtPnlId == currentPanelId ||
-            secTgtPnl?.rawId == currentPanelId ||
-            secTgtPnl?.id == currentPanelId ||
-            (currentClean != null && secTgtPnl?.rawId == currentClean));
+        secTgtPnlIds.any((id) {
+          final n = findNode(id);
+          return id == currentPanelId ||
+              n?.rawId == currentPanelId ||
+              n?.id == currentPanelId ||
+              (currentClean != null && n?.rawId == currentClean);
+        });
     final isTertCurrent = currentPanelId != null &&
-        (tertTgtPnlId == currentPanelId ||
-            tertTgtPnl?.rawId == currentPanelId ||
-            tertTgtPnl?.id == currentPanelId ||
-            (currentClean != null && tertTgtPnl?.rawId == currentClean));
+        tertTgtPnlIds.any((id) {
+          final n = findNode(id);
+          return id == currentPanelId ||
+              n?.rawId == currentPanelId ||
+              n?.id == currentPanelId ||
+              (currentClean != null && n?.rawId == currentClean);
+        });
 
     String? connWinding;
     String? connSection;
@@ -845,12 +863,12 @@ class PowerFlowHierarchy {
       primarySourceFeederId: priSrcFdrId,
       primarySourceLabel: priLabel,
       secondaryVoltage: secVolt,
-      secondaryTargetPanelId: secTgtPnlId,
+      secondaryTargetPanelIds: secTgtPnlIds,
       secondaryTargetSection: secSection,
       isSecondaryConnectedToCurrent: isSecCurrent,
       hasTertiary: hasTert,
       tertiaryVoltage: tertVolt,
-      tertiaryTargetPanelId: tertTgtPnlId,
+      tertiaryTargetPanelIds: tertTgtPnlIds,
       tertiaryTargetSection: tertSection,
       isTertiaryConnectedToCurrent: isTertCurrent,
       connectedWindingForCurrent: connWinding,
@@ -868,18 +886,24 @@ class TransformerWindingRouting {
   final String primarySourceLabel;
   // Secondary
   final String secondaryVoltage;
-  final String? secondaryTargetPanelId;
+  final List<String> secondaryTargetPanelIds;
   final String secondaryTargetSection;
   final bool isSecondaryConnectedToCurrent;
   // Tertiary
   final bool hasTertiary;
   final String? tertiaryVoltage;
-  final String? tertiaryTargetPanelId;
+  final List<String> tertiaryTargetPanelIds;
   final String tertiaryTargetSection;
   final bool isTertiaryConnectedToCurrent;
   // Current SLD connection
   final String? connectedWindingForCurrent;
   final String? connectedSectionForCurrent;
+
+  /// Backward-compatible single-item getters (first linked panel or null).
+  String? get secondaryTargetPanelId =>
+      secondaryTargetPanelIds.isNotEmpty ? secondaryTargetPanelIds.first : null;
+  String? get tertiaryTargetPanelId =>
+      tertiaryTargetPanelIds.isNotEmpty ? tertiaryTargetPanelIds.first : null;
 
   TransformerWindingRouting({
     required this.transformer,
@@ -888,17 +912,22 @@ class TransformerWindingRouting {
     this.primarySourceFeederId,
     required this.primarySourceLabel,
     required this.secondaryVoltage,
-    this.secondaryTargetPanelId,
+    List<String>? secondaryTargetPanelIds,
+    String? secondaryTargetPanelId,
     required this.secondaryTargetSection,
     required this.isSecondaryConnectedToCurrent,
     required this.hasTertiary,
     this.tertiaryVoltage,
-    this.tertiaryTargetPanelId,
+    List<String>? tertiaryTargetPanelIds,
+    String? tertiaryTargetPanelId,
     required this.tertiaryTargetSection,
     required this.isTertiaryConnectedToCurrent,
     this.connectedWindingForCurrent,
     this.connectedSectionForCurrent,
-  });
+  })  : secondaryTargetPanelIds = secondaryTargetPanelIds ??
+            TransformerModel.parsePanelIds(secondaryTargetPanelId),
+        tertiaryTargetPanelIds = tertiaryTargetPanelIds ??
+            TransformerModel.parsePanelIds(tertiaryTargetPanelId);
 }
 
 class PowerFlowService {
@@ -1028,6 +1057,8 @@ class PowerFlowService {
           'secondaryVoltage': xfmr.secondaryVoltage,
           'tertiaryVoltage': xfmr.tertiaryVoltage,
           'primarySourceFeederId': xfmr.primarySourceFeederId,
+          'secondaryTargetPanelIds': xfmr.secondaryTargetPanelIds,
+          'tertiaryTargetPanelIds': xfmr.tertiaryTargetPanelIds,
           'secondaryTargetPanelId': xfmr.secondaryTargetPanelId,
           'tertiaryTargetPanelId': xfmr.tertiaryTargetPanelId,
           'locationId': xfmr.locationId,
@@ -1188,6 +1219,7 @@ class PowerFlowService {
               'secondaryVoltage': secVolt,
               'tertiaryVoltage': tertVolt,
               'primarySourceFeederId': 'HTPCC-OG-$upId',
+              'secondaryTargetPanelIds': f.parentId != null ? [f.parentId!] : <String>[],
               'secondaryTargetPanelId': f.parentId,
             },
           );

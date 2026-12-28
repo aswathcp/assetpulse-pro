@@ -13,6 +13,7 @@ import '../../../../core/widgets/animated_gradient_background.dart';
 import '../../../home/presentation/widgets/custom_app_bar.dart';
 import '../../../assets/data/models/location_model.dart';
 import '../../../assets/data/models/panel_model.dart';
+import '../../../assets/data/models/transformer_model.dart';
 import '../../../../core/services/hierarchy_service.dart';
 import '../../../../core/utils/file_download_helper.dart';
 import 'package:share_plus/share_plus.dart';
@@ -647,7 +648,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
         final isSingle = type == 'transformer' || (widget.collectionId == 'transformers' && type == 'single');
         final sheetName = isSingle ? 'Transformers_Template' : 'Transformers';
         final trSheet = getSheet(sheetName);
-        final trCols = ['id', 'name', 'windingType', 'ratingKva', 'primaryVoltage', 'secondaryVoltage', 'tertiaryVoltage', 'primarySourceFeederId', 'secondaryTargetPanelId', 'tertiaryTargetPanelId', 'locationId'];
+        final trCols = ['id', 'name', 'windingType', 'ratingKva', 'primaryVoltage', 'secondaryVoltage', 'tertiaryVoltage', 'primarySourceFeederId', 'secondaryTargetPanelIds', 'tertiaryTargetPanelIds', 'locationId'];
         trSheet.appendRow(trCols.map((e) => TextCellValue(e)).toList());
 
         final trSnap = await FirebaseFirestore.instance
@@ -663,8 +664,12 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             final rawId = HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!);
             final rawLocId = data['locationId'] != null ? HierarchyService.stripPrefix(data['locationId'].toString(), _userPlantId!, _userUnitId!) : '';
             final rawFdrId = data['primarySourceFeederId'] != null ? HierarchyService.stripPrefix(data['primarySourceFeederId'].toString(), _userPlantId!, _userUnitId!) : '';
-            final rawSecPnlId = data['secondaryTargetPanelId'] != null ? HierarchyService.stripPrefix(data['secondaryTargetPanelId'].toString(), _userPlantId!, _userUnitId!) : '';
-            final rawTertPnlId = data['tertiaryTargetPanelId'] != null ? HierarchyService.stripPrefix(data['tertiaryTargetPanelId'].toString(), _userPlantId!, _userUnitId!) : '';
+            final rawSecPnlIds = TransformerModel.parsePanelIds(
+              data['secondaryTargetPanelIds'] ?? data['secondaryTargetPanelId'],
+            ).map((id) => HierarchyService.stripPrefix(id, _userPlantId!, _userUnitId!)).join(', ');
+            final rawTertPnlIds = TransformerModel.parsePanelIds(
+              data['tertiaryTargetPanelIds'] ?? data['tertiaryTargetPanelId'],
+            ).map((id) => HierarchyService.stripPrefix(id, _userPlantId!, _userUnitId!)).join(', ');
             trSheet.appendRow([
               TextCellValue(rawId),
               TextCellValue(data['name']?.toString() ?? ''),
@@ -674,8 +679,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['secondaryVoltage']?.toString() ?? '415V'),
               TextCellValue(data['tertiaryVoltage']?.toString() ?? ''),
               TextCellValue(rawFdrId),
-              TextCellValue(rawSecPnlId),
-              TextCellValue(rawTertPnlId),
+              TextCellValue(rawSecPnlIds),
+              TextCellValue(rawTertPnlIds),
               TextCellValue(rawLocId),
             ]);
             rowCount++;
@@ -690,7 +695,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             TextCellValue('3.3kV'),
             TextCellValue('415V'),
             TextCellValue('HTPCC-OG-TR-55-1'),
-            TextCellValue('3.3KV-PCC-1'),
+            TextCellValue('3.3KV-PCC-1, 3.3KV-PCC-2'),
             TextCellValue('415V-LT-PCC1'),
             TextCellValue('SUBSTATION-YARD'),
           ]);
@@ -707,8 +712,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             ExcelDropdownRule.inline(colIndex: 6, options: HierarchyService.voltageLevels),
             ExcelDropdownRule.inline(colIndex: 7, options: HierarchyService.tertiaryVoltageLevels),
             const ExcelDropdownRule(colIndex: 8, formula: 'Lst_Feeders', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Source Feeder', prompt: 'Select from Feeders table'),
-            const ExcelDropdownRule(colIndex: 9, formula: 'Lst_Panels', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Secondary Panel', prompt: 'Select from Panels table'),
-            const ExcelDropdownRule(colIndex: 10, formula: 'Lst_Panels', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Tertiary Panel', prompt: 'Select from Panels table'),
+            const ExcelDropdownRule(colIndex: 9, formula: 'Lst_Panels', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Secondary Panel(s)', prompt: 'Select or enter comma-separated panel IDs'),
+            const ExcelDropdownRule(colIndex: 10, formula: 'Lst_Panels', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Tertiary Panel(s)', prompt: 'Select or enter comma-separated panel IDs'),
             const ExcelDropdownRule(colIndex: 11, formula: 'Lst_Locations', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Location', prompt: 'Select from Physical Areas table'),
           ],
           conditionalRules: const [
@@ -1806,14 +1811,16 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
           if (data['primarySourceFeederId'] != null && data['primarySourceFeederId'].toString().isNotEmpty) {
             data['primarySourceFeederId'] = HierarchyService.prefixId(data['primarySourceFeederId'].toString(), _userPlantId!, _userUnitId!);
           }
-          final secTgt = data['secondaryTargetPanelId'] ?? data['secondaryTargetId'];
-          if (secTgt != null && secTgt.toString().isNotEmpty && secTgt.toString() != 'None') {
-            data['secondaryTargetPanelId'] = HierarchyService.prefixId(secTgt.toString(), _userPlantId!, _userUnitId!);
-          }
-          final tertTgt = data['tertiaryTargetPanelId'] ?? data['tertiaryTargetId'];
-          if (tertTgt != null && tertTgt.toString().isNotEmpty && tertTgt.toString() != 'None') {
-            data['tertiaryTargetPanelId'] = HierarchyService.prefixId(tertTgt.toString(), _userPlantId!, _userUnitId!);
-          }
+          final secTgtRaw = data['secondaryTargetPanelIds'] ?? data['secondaryTargetPanelId'] ?? data['secondaryTargetId'];
+          final secIds = TransformerModel.parseAndPrefixPanelIds(secTgtRaw, _userPlantId!, _userUnitId!, HierarchyService.prefixId);
+          data['secondaryTargetPanelIds'] = secIds;
+          data['secondaryTargetPanelId'] = secIds.isNotEmpty ? secIds.first : null;
+
+          final tertTgtRaw = data['tertiaryTargetPanelIds'] ?? data['tertiaryTargetPanelId'] ?? data['tertiaryTargetId'];
+          final tertIds = TransformerModel.parseAndPrefixPanelIds(tertTgtRaw, _userPlantId!, _userUnitId!, HierarchyService.prefixId);
+          data['tertiaryTargetPanelIds'] = tertIds;
+          data['tertiaryTargetPanelId'] = tertIds.isNotEmpty ? tertIds.first : null;
+
           if (data['locationId'] != null && data['locationId'].toString().isNotEmpty) {
             data['locationId'] = HierarchyService.prefixId(data['locationId'].toString(), _userPlantId!, _userUnitId!);
           }

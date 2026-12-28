@@ -5,6 +5,11 @@ All notable changes to **AssetPulse Pro** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.4] - 2026-12-29
+
+### Added
+- **Multi-Panel Transformer Targets**: Transformers now support multiple **Secondary Target Panels** (`secondaryTargetPanelIds`) and **Tertiary Target Panels** (`tertiaryTargetPanelIds`) across Firestore, `DATABASE_SCHEMA.md`, Excel templates (comma-separated import/export), Add/Edit searchable multi-select chip pickers, Admin Database search & subtitles, `PowerFlowService`, SLD canvas views, branch selector sheet, and node details sheet. Legacy single-item fields remain synced for backward compatibility.
+
 ## [2.7.3] - 2026-12-29
 
 ### Added

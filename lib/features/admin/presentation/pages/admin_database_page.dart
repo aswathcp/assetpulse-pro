@@ -575,8 +575,8 @@ class _DatabaseCollectionViewState extends State<DatabaseCollectionView> {
                                     final busSec = (item['busSection']?.toString() ?? item['busSections']?.toString() ?? '').toLowerCase();
                                     final opState = (item['operatingState']?.toString() ?? '').toLowerCase();
                                     final upFeeder = (item['upstreamFeederId']?.toString() ?? '').toLowerCase();
-                                    final secTarget = (item['secondaryTargetPanelId']?.toString() ?? '').toLowerCase();
-                                    final tertTarget = (item['tertiaryTargetPanelId']?.toString() ?? '').toLowerCase();
+                                    final secTarget = '${item['secondaryTargetPanelIds'] ?? ''} ${item['secondaryTargetPanelId'] ?? ''}'.toLowerCase();
+                                    final tertTarget = '${item['tertiaryTargetPanelIds'] ?? ''} ${item['tertiaryTargetPanelId'] ?? ''}'.toLowerCase();
 
                                     return id.contains(q) ||
                                         rawId.contains(q) ||
@@ -690,7 +690,19 @@ class _DatabaseCollectionViewState extends State<DatabaseCollectionView> {
                                               final sec = item['secondaryVoltage'] ?? '415V';
                                               final tert = item['tertiaryVoltage'] != null && item['tertiaryVoltage'].toString().isNotEmpty ? '/${item['tertiaryVoltage']}' : '';
                                               final cleanYard = HierarchyService.stripPrefix(item['locationId'] ?? '-', _selectedPlant ?? '', _selectedUnit ?? '');
+                                              final secPanels = ((item['secondaryTargetPanelIds'] is List)
+                                                      ? (item['secondaryTargetPanelIds'] as List)
+                                                      : (item['secondaryTargetPanelId'] != null && item['secondaryTargetPanelId'].toString().isNotEmpty ? [item['secondaryTargetPanelId']] : []))
+                                                  .map((e) => HierarchyService.stripPrefix(e.toString(), _selectedPlant ?? '', _selectedUnit ?? ''))
+                                                  .join(', ');
+                                              final tertPanels = ((item['tertiaryTargetPanelIds'] is List)
+                                                      ? (item['tertiaryTargetPanelIds'] as List)
+                                                      : (item['tertiaryTargetPanelId'] != null && item['tertiaryTargetPanelId'].toString().isNotEmpty ? [item['tertiaryTargetPanelId']] : []))
+                                                  .map((e) => HierarchyService.stripPrefix(e.toString(), _selectedPlant ?? '', _selectedUnit ?? ''))
+                                                  .join(', ');
                                               subtitle += ' | $kva kVA | $prim -> $sec$tert | Yard: $cleanYard';
+                                              if (secPanels.isNotEmpty) subtitle += ' | Sec: $secPanels';
+                                              if (tertPanels.isNotEmpty) subtitle += ' | Tert: $tertPanels';
                                             }
                                             if (widget.collectionId == 'rccb_equipments' || widget.collectionId == 'lighting_dbs') {
                                               final loc = item['location'] ?? '-';

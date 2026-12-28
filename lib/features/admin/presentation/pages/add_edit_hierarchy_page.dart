@@ -268,14 +268,18 @@ class _AddEditHierarchyItemPageState extends State<AddEditHierarchyItemPage> {
       } else if (widget.collection == 'transformers') {
         final tertVolt = _formData['tertiaryVoltage']?.toString().trim();
         final cleanTertVolt = (tertVolt == null || tertVolt.isEmpty || tertVolt == 'None') ? null : tertVolt;
-        final secTarget = _formData['secondaryTargetPanelId']?.toString().trim();
-        final cleanSecTarget = (secTarget == null || secTarget.isEmpty || secTarget == 'None')
-            ? null
-            : HierarchyService.prefixId(secTarget, plantId, unitId);
-        final tertTarget = _formData['tertiaryTargetPanelId']?.toString().trim();
-        final cleanTertTarget = (tertTarget == null || tertTarget.isEmpty || tertTarget == 'None')
-            ? null
-            : HierarchyService.prefixId(tertTarget, plantId, unitId);
+        final secTargetIds = TransformerModel.parseAndPrefixPanelIds(
+          _formData['secondaryTargetPanelIds'] ?? _formData['secondaryTargetPanelId'],
+          plantId,
+          unitId,
+          HierarchyService.prefixId,
+        );
+        final tertTargetIds = TransformerModel.parseAndPrefixPanelIds(
+          _formData['tertiaryTargetPanelIds'] ?? _formData['tertiaryTargetPanelId'],
+          plantId,
+          unitId,
+          HierarchyService.prefixId,
+        );
         final srcFeeder = _formData['primarySourceFeederId']?.toString().trim();
         final cleanSrcFeeder = (srcFeeder == null || srcFeeder.isEmpty || srcFeeder == 'None')
             ? null
@@ -291,8 +295,8 @@ class _AddEditHierarchyItemPageState extends State<AddEditHierarchyItemPage> {
           secondaryVoltage: _formData['secondaryVoltage'] ?? '415V',
           tertiaryVoltage: cleanTertVolt,
           primarySourceFeederId: cleanSrcFeeder,
-          secondaryTargetPanelId: cleanSecTarget,
-          tertiaryTargetPanelId: cleanTertTarget,
+          secondaryTargetPanelIds: secTargetIds,
+          tertiaryTargetPanelIds: tertTargetIds,
           locationId: rawLoc.isNotEmpty ? HierarchyService.prefixId(rawLoc, plantId, unitId) : '',
           plantId: plantId,
           unitId: unitId,
@@ -680,6 +684,146 @@ class _AddEditHierarchyItemPageState extends State<AddEditHierarchyItemPage> {
     );
   }
 
+  Widget _buildMultiPanelSelector({
+    required String label,
+    required String hintText,
+    required List<String> selectedIds,
+    required String plantId,
+    required String unitId,
+    required ValueChanged<List<String>> onChanged,
+  }) {
+    final cleanSelected = selectedIds.toList();
+    String labelForId(String id) {
+      final raw = HierarchyService.stripPrefix(id, plantId, unitId);
+      final match = _refPanels.where((p) => p.id == id || HierarchyService.stripPrefix(p.id, plantId, unitId) == raw).firstOrNull;
+      return match != null ? '${match.name} ($raw)' : raw;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).dividerColor),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.arrow_upward, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Text(hintText, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6))),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: Text(cleanSelected.isEmpty ? 'Select Panels' : 'Edit (${cleanSelected.length})'),
+                onPressed: () async {
+                  final working = List<String>.from(cleanSelected);
+                  String query = '';
+                  final result = await showDialog<List<String>>(
+                    context: context,
+                    builder: (ctx) => StatefulBuilder(
+                      builder: (ctx, setDlgState) {
+                        final filtered = _refPanels.where((p) {
+                          if (query.trim().isEmpty) return true;
+                          final q = query.toLowerCase().trim();
+                          final raw = HierarchyService.stripPrefix(p.id, plantId, unitId).toLowerCase();
+                          return p.name.toLowerCase().contains(q) || raw.contains(q) || p.voltageLevel.toLowerCase().contains(q);
+                        }).toList();
+                        return AlertDialog(
+                          title: Text(label),
+                          content: SizedBox(
+                            width: 420,
+                            height: 380,
+                            child: Column(
+                              children: [
+                                TextField(
+                                  decoration: const InputDecoration(
+                                    hintText: 'Search panels...',
+                                    prefixIcon: Icon(Icons.search, size: 18),
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  onChanged: (v) => setDlgState(() => query = v),
+                                ),
+                                const SizedBox(height: 8),
+                                Expanded(
+                                  child: filtered.isEmpty
+                                      ? const Center(child: Text('No matching panels found.'))
+                                      : ListView.builder(
+                                          itemCount: filtered.length,
+                                          itemBuilder: (_, idx) {
+                                            final p = filtered[idx];
+                                            final raw = HierarchyService.stripPrefix(p.id, plantId, unitId);
+                                            final checked = working.contains(p.id) || working.contains(raw);
+                                            return CheckboxListTile(
+                                              dense: true,
+                                              value: checked,
+                                              title: Text(p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                                              subtitle: Text('ID: $raw • ${p.voltageLevel}', style: const TextStyle(fontSize: 11)),
+                                              onChanged: (val) {
+                                                setDlgState(() {
+                                                  if (val == true) {
+                                                    if (!working.contains(p.id)) working.add(p.id);
+                                                  } else {
+                                                    working.remove(p.id);
+                                                    working.remove(raw);
+                                                  }
+                                                });
+                                              },
+                                            );
+                                          },
+                                        ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                            ElevatedButton(onPressed: () => Navigator.pop(ctx, working), child: Text('Apply (${working.length})')),
+                          ],
+                        );
+                      },
+                    ),
+                  );
+                  if (result != null) onChanged(result);
+                },
+              ),
+            ],
+          ),
+          if (cleanSelected.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: cleanSelected.map((id) {
+                return Chip(
+                  label: Text(labelForId(id), style: const TextStyle(fontSize: 11.5)),
+                  deleteIcon: const Icon(Icons.close, size: 14),
+                  visualDensity: VisualDensity.compact,
+                  onDeleted: () {
+                    final next = List<String>.from(cleanSelected)..remove(id);
+                    onChanged(next);
+                  },
+                );
+              }).toList(),
+            ),
+          ] else ...[
+            const SizedBox(height: 4),
+            Text('None selected', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5))),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildCard({required String title, required IconData icon, required List<Widget> children}) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -984,38 +1128,34 @@ class _AddEditHierarchyItemPageState extends State<AddEditHierarchyItemPage> {
         ),
 
         const SizedBox(height: 14),
-        SearchableSelectionField<String>(
-          label: 'Secondary Target Panel',
-          hintText: 'Switchboard fed by secondary winding',
-          selectedValue: _formData['secondaryTargetPanelId']?.toString() ?? '',
-          prefixIcon: Icons.arrow_upward,
-          items: [
-            const SearchableItem<String>(value: '', label: 'None'),
-            ..._refPanels.map((p) => SearchableItem<String>(
-              value: p.id,
-              label: p.name,
-              subtitle: 'ID: ${HierarchyService.stripPrefix(p.id, plantId, unitId)} • ${p.voltageLevel}',
-            )),
-          ],
-          onChanged: (v) => setState(() => _formData['secondaryTargetPanelId'] = v ?? ''),
+        _buildMultiPanelSelector(
+          label: 'Secondary Target Panel(s)',
+          hintText: 'Switchboards fed by secondary winding',
+          selectedIds: TransformerModel.parsePanelIds(
+            _formData['secondaryTargetPanelIds'] ?? _formData['secondaryTargetPanelId'],
+          ),
+          plantId: plantId,
+          unitId: unitId,
+          onChanged: (ids) => setState(() {
+            _formData['secondaryTargetPanelIds'] = ids;
+            _formData['secondaryTargetPanelId'] = ids.isNotEmpty ? ids.first : null;
+          }),
         ),
 
         if (winding == 'three_winding') ...[
           const SizedBox(height: 14),
-          SearchableSelectionField<String>(
-            label: 'Tertiary Target Panel',
-            hintText: 'Switchboard fed by tertiary winding',
-            selectedValue: _formData['tertiaryTargetPanelId']?.toString() ?? '',
-            prefixIcon: Icons.arrow_upward,
-            items: [
-              const SearchableItem<String>(value: '', label: 'None'),
-              ..._refPanels.map((p) => SearchableItem<String>(
-                value: p.id,
-                label: p.name,
-                subtitle: 'ID: ${HierarchyService.stripPrefix(p.id, plantId, unitId)} • ${p.voltageLevel}',
-              )),
-            ],
-            onChanged: (v) => setState(() => _formData['tertiaryTargetPanelId'] = v ?? ''),
+          _buildMultiPanelSelector(
+            label: 'Tertiary Target Panel(s)',
+            hintText: 'Switchboards fed by tertiary winding',
+            selectedIds: TransformerModel.parsePanelIds(
+              _formData['tertiaryTargetPanelIds'] ?? _formData['tertiaryTargetPanelId'],
+            ),
+            plantId: plantId,
+            unitId: unitId,
+            onChanged: (ids) => setState(() {
+              _formData['tertiaryTargetPanelIds'] = ids;
+              _formData['tertiaryTargetPanelId'] = ids.isNotEmpty ? ids.first : null;
+            }),
           ),
         ],
 
