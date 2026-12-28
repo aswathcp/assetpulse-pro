@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:asset_pulse_pro/core/widgets/glass_container.dart';
+import 'package:asset_pulse_pro/core/widgets/pulse_loading.dart';
 import 'package:asset_pulse_pro/core/services/location_verification_service.dart';
 import 'package:asset_pulse_pro/core/services/checklist_service.dart';
 import 'package:asset_pulse_pro/core/services/hierarchy_service.dart';
@@ -33,6 +34,7 @@ class DynamicChecklistForm extends StatefulWidget {
 class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
   final _formKey = GlobalKey<FormState>();
   bool _isSubmitting = false;
+  bool _isLoadingHistory = true;
 
   // Controllers & Values
   final Map<String, TextEditingController> _controllers = {};
@@ -118,8 +120,24 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
       _controllers[_evReadingField]?.addListener(_recalculateEvDaily);
     }
 
-    // Fetch last 5 submissions once for trends, variance, EV auto-calc & prefill.
+    // Fetch last 5 submissions once (and wait so UI reveals prefilled with zero jump).
     _loadRecentSubmissions();
+  }
+
+  /// Clears values of any fields that are currently hidden (not applicable),
+  /// e.g. VFD Current/RPM when switched from VFD to Star-Delta or Stopped.
+  void _clearHiddenFields() {
+    for (final entry in _fieldByName.entries) {
+      final name = entry.key;
+      final map = entry.value;
+      if (_isFieldVisible(map)) continue;
+      final type = (map['type'] ?? 'text').toString();
+      if (type == 'stepper') {
+        _controllers[name]?.text = '0';
+      } else if (type != 'toggle') {
+        _controllers[name]?.clear();
+      }
+    }
   }
 
   Future<void> _loadRecentSubmissions() async {
@@ -226,6 +244,14 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
               if (opts.contains(prevStr)) {
                 _toggleValues[name] = prevStr;
               }
+            } else if (type == 'stepper') {
+              // Steppers initialize to '0' — always apply last saved count.
+              final ctrl = _controllers[name];
+              final parsed = int.tryParse(prevStr) ??
+                  double.tryParse(prevStr)?.round();
+              if (ctrl != null && parsed != null) {
+                ctrl.text = '$parsed';
+              }
             } else {
               final ctrl = _controllers[name];
               if (ctrl != null && ctrl.text.trim().isEmpty) {
@@ -234,6 +260,8 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
             }
           }
         }
+        // Clear any stale prefilled values for fields that are currently hidden.
+        _clearHiddenFields();
       });
 
       if (_prevEvReading != null) {
@@ -241,6 +269,10 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
       }
     } catch (_) {
       // Fail silently; users can still enter readings manually.
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingHistory = false);
+      }
     }
   }
 
@@ -598,10 +630,41 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
-      body: _isSubmitting
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 250),
+        child: _isSubmitting
+            ? const Center(
+                key: ValueKey('submitting'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PulseLoading(size: 52),
+                    SizedBox(height: 12),
+                    Text(
+                      'Submitting checklist...',
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ],
+                ),
+              )
+            : _isLoadingHistory
+                ? const Center(
+                    key: ValueKey('loading_history'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PulseLoading(size: 52),
+                        SizedBox(height: 12),
+                        Text(
+                          'Loading last shift readings...',
+                          style: TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    key: const ValueKey('form_content'),
+                    children: [
                 Expanded(
                   child: SingleChildScrollView(
                     padding:
@@ -699,6 +762,7 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
                 _buildStatusBanner(),
               ],
             ),
+      ),
     );
   }
 
@@ -1209,6 +1273,7 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
             onTap: () {
               setState(() {
                 _toggleValues[fieldName] = opt;
+                _clearHiddenFields();
               });
             },
             child: AnimatedContainer(
@@ -1254,6 +1319,7 @@ class _DynamicChecklistFormState extends State<DynamicChecklistForm> {
                 onTap: () {
                   setState(() {
                     _toggleValues[fieldName] = opt;
+                    _clearHiddenFields();
                   });
                 },
                 child: AnimatedContainer(

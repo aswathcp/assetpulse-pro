@@ -1,6 +1,6 @@
 class AppVersion {
-  static const String currentVersion = '2.7.1';
-  static const String buildNumber = '2026.2.71-PRO';
+  static const String currentVersion = '2.7.2';
+  static const String buildNumber = '2026.2.72-PRO';
   static const String standardCompliance = 'ISO 55000 / IEC 60034 / IEEE 43';
 
   // GitHub Releases configuration for over-the-air updates
@@ -12,7 +12,7 @@ class AppVersion {
   static const String latestReleaseApiUrl =
       'https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest';
 
-  /// Compare two semantic version strings (e.g. '2.7.1' and '2.7.0').
+  /// Compare two semantic version strings (e.g. '2.7.2' and '2.7.1').
   /// Returns:
   ///   `1`  if [a] > [b]
   ///   `0`  if [a] == [b]
@@ -42,7 +42,7 @@ class AppVersion {
     return compareVersions(candidateVersion, installed ?? currentVersion) > 0;
   }
 
-  /// Normalizes a tag like `v2.7.1+4` to `2.7.1`.
+  /// Normalizes a tag like `v2.7.2+5` to `2.7.2`.
   static String normalizeVersion(String raw) {
     var cleaned = raw.trim();
     if (cleaned.startsWith('v') || cleaned.startsWith('V')) {

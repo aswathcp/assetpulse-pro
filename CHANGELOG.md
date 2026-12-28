@@ -5,6 +5,16 @@ All notable changes to **AssetPulse Pro** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.2] - 2026-12-28
+
+### Fixed
+- **Persistent Android Release Signing**: Configured `android/app/build.gradle.kts` and `.github/workflows/release.yml` to sign APKs using a persistent release keystore from GitHub Secrets (`ANDROID_KEYSTORE_*`), permanently fixing "App not installed" errors on in-place OTA updates. Added `android/key.properties`, `*.jks`, and `*.keystore` to `.gitignore`.
+- **First Aid Box & Tools Checking Prefill**: Fixed stepper fields staying at `0` instead of auto-applying the last saved count when opening a new checklist.
+- **Hidden / Non-Applicable Fields Cleared**: Added `_clearHiddenFields()` in `DynamicChecklistForm` so switching modes/toggles (e.g. `Starter: VFD → Star-Delta`, `Running → Stopped`, `24V → 12V`) immediately clears hidden values and excludes them from Firestore.
+
+### Changed
+- **Smooth Checklist Loading**: Added global `PulseLoading` with `AnimatedSwitcher` while fetching last shift readings so checklists fade in already populated with zero value jumping.
+
 ## [2.7.1] - 2026-12-28
 
 ### Added
