@@ -136,7 +136,7 @@ class ExcelService {
 
       for (var tableName in excel.tables.keys) {
         try {
-          // Skip reference guide, readme, instructions and config sheets
+          // Skip reference guide, readme, instructions, hidden lookup and config sheets
           final lowerSheet = tableName.toLowerCase();
           if (lowerSheet.contains('reference') ||
               lowerSheet.contains('guide') ||
@@ -145,7 +145,8 @@ class ExcelService {
               lowerSheet.contains('config') ||
               lowerSheet.contains('instruction') ||
               lowerSheet.contains('help') ||
-              lowerSheet.contains('notes')) {
+              lowerSheet.contains('notes') ||
+              lowerSheet.contains('lookup')) {
             continue;
           }
 

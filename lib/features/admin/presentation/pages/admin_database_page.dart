@@ -657,8 +657,16 @@ class _DatabaseCollectionViewState extends State<DatabaseCollectionView> {
                                             final id = item['id']?.toString() ?? 'unknown';
                                             final rawId = HierarchyService.stripPrefix(id, _selectedPlant ?? '', _selectedUnit ?? '');
                                             String title = item['name'] ?? rawId;
-                                            String typeOrCategory = item['type'] ?? item['category'] ?? '';
+                                            String typeOrCategory = widget.collectionId == 'locations'
+                                                ? ''
+                                                : (item['type'] ?? item['category'] ?? '');
                                             String subtitle = typeOrCategory.isEmpty ? 'ID: $rawId' : '$typeOrCategory | ID: $rawId';
+                                            if (widget.collectionId == 'locations') {
+                                              final desc = (item['description'] ?? '').toString().trim();
+                                              if (desc.isNotEmpty) {
+                                                subtitle += ' | $desc';
+                                              }
+                                            }
                                             
                                             // Enhanced Subtitles for hierarchy
                                             if (widget.collectionId == 'panels') {

@@ -7,6 +7,7 @@ import '../../../../core/constants/app_roles.dart';
 import '../../../../core/services/auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/excel_service.dart';
+import '../../../../core/services/excel_template_enhancer.dart';
 import '../../../../core/widgets/glass_container.dart';
 import '../../../../core/widgets/animated_gradient_background.dart';
 import '../../../home/presentation/widgets/custom_app_bar.dart';
@@ -264,7 +265,78 @@ class _AssetImportPageState extends State<AssetImportPage> {
     setState(() => _isProcessing = true);
     try {
       var excel = Excel.createExcel();
-      String defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
+      final String defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
+      bool renamedDefault = false;
+
+      // 1. Pre-fetch existing parent master equipments for lookups & Reference_Guide
+      final eqSnapshot = await FirebaseFirestore.instance
+          .collection('master_equipments')
+          .where('plantId', isEqualTo: _userPlantId)
+          .where('unitId', isEqualTo: _userUnitId)
+          .get();
+
+      final List<String> lookupEquipmentIds = [];
+      for (final doc in eqSnapshot.docs) {
+        lookupEquipmentIds.add(HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!));
+      }
+
+      // 2. Pre-fetch existing assets for this plant & unit to pre-fill tabs
+      final existingAssetsSnap = await FirebaseFirestore.instance
+          .collection('assets')
+          .where('plantId', isEqualTo: _userPlantId)
+          .where('unitId', isEqualTo: _userUnitId)
+          .get();
+
+      final Map<String, List<Map<String, dynamic>>> assetsByType = {
+        'motor': [],
+        'brake': [],
+        'actuator': [],
+        'gearbox': [],
+        'pump': [],
+      };
+      for (final doc in existingAssetsSnap.docs) {
+        final data = Map<String, dynamic>.from(doc.data());
+        data['_docId'] = doc.id;
+        final rawType = (data['type'] ?? 'motor').toString().toLowerCase();
+        final bucket = rawType.contains('gear')
+            ? 'gearbox'
+            : rawType.contains('pump')
+                ? 'pump'
+                : rawType.contains('brake')
+                    ? 'brake'
+                    : rawType.contains('actuat')
+                        ? 'actuator'
+                        : 'motor';
+        assetsByType[bucket]!.add(data);
+      }
+
+      String fmtVal(dynamic v) {
+        if (v == null) return '';
+        if (v is Timestamp) {
+          final dt = v.toDate();
+          return '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+        }
+        if (v is List) {
+          return v.map((e) => HierarchyService.stripPrefix(e.toString(), _userPlantId!, _userUnitId!)).join(', ');
+        }
+        if (v is bool) return v ? 'TRUE' : 'FALSE';
+        return v.toString();
+      }
+
+      List<String> mapAssetRow(Map<String, dynamic> data, List<String> cols) {
+        return cols.map((col) {
+          if (col == 'tagNo') {
+            return fmtVal(data['tagNo'] ?? data['_docId']);
+          }
+          if (col == 'parentEquipment') {
+            final p = data['masterEquipmentId'] ?? data['parentEquipment'];
+            return p != null && p.toString().isNotEmpty
+                ? HierarchyService.stripPrefix(p.toString(), _userPlantId!, _userUnitId!)
+                : '';
+          }
+          return fmtVal(data[col]);
+        }).toList();
+      }
 
       final commonPrefix = [
         'tagNo', 'name', 'type', 'status', 'parentEquipment',
@@ -312,25 +384,81 @@ class _AssetImportPageState extends State<AssetImportPage> {
         'bearingDE', 'bearingNDE',
       ];
 
-      void appendTab(String sheetName, List<String> cols, List<List<String>> sampleRows) {
-        if (excel.sheets.containsKey(defaultSheet) && excel.sheets.length == 1) {
+      final List<ExcelSheetConfig> tableConfigs = [];
+
+      List<ExcelDropdownRule> buildAssetDropdowns(String assetTypeKey, List<String> cols) {
+        final rules = <ExcelDropdownRule>[
+          ExcelDropdownRule.inline(colIndex: 3, options: [assetTypeKey], promptTitle: 'Asset Type'),
+          ExcelDropdownRule.inline(colIndex: 4, options: const ['active', 'spare', 'underMaintenance', 'scrapped'], promptTitle: 'Status', prompt: 'Select operational status'),
+          const ExcelDropdownRule(
+            colIndex: 5,
+            formula: 'Lst_ParentEquipments',
+            isRangeOrFormula: true,
+            promptTitle: 'Parent Equipment',
+            prompt: 'Select raw master equipment ID from table',
+            allowCustom: true,
+          ),
+          ExcelDropdownRule.inline(colIndex: 9, options: const ['TRUE', 'FALSE'], promptTitle: 'Criticality'),
+        ];
+
+        final couplingIdx = cols.indexOf('couplingAvailable');
+        if (couplingIdx != -1) {
+          rules.add(ExcelDropdownRule.inline(colIndex: couplingIdx + 1, options: const ['YES', 'NO']));
+        }
+        final effIdx = cols.indexOf('efficiencyClass');
+        if (effIdx != -1) {
+          rules.add(ExcelDropdownRule.inline(colIndex: effIdx + 1, options: const ['IE1', 'IE2', 'IE3', 'IE4', 'Standard']));
+        }
+        final voltTypeIdx = cols.indexOf('voltageType');
+        if (voltTypeIdx != -1) {
+          rules.add(ExcelDropdownRule.inline(colIndex: voltTypeIdx + 1, options: const ['AC', 'DC']));
+        }
+        return rules;
+      }
+
+      List<ExcelConditionalRule> buildAssetConditionalRules() => const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 4, type: 'equal', matchValue: 'active', style: ExcelHighlightStyle.green),
+            ExcelConditionalRule(colIndex: 4, type: 'equal', matchValue: 'spare', style: ExcelHighlightStyle.blue),
+            ExcelConditionalRule(colIndex: 4, type: 'equal', matchValue: 'underMaintenance', style: ExcelHighlightStyle.amber),
+            ExcelConditionalRule(colIndex: 4, type: 'equal', matchValue: 'scrapped', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 9, type: 'equal', matchValue: 'TRUE', style: ExcelHighlightStyle.red),
+          ];
+
+      void appendTab(String assetTypeKey, String sheetName, List<String> cols, List<List<String>> fallbackSampleRows) {
+        if (!renamedDefault && excel.sheets.containsKey(defaultSheet)) {
           excel.rename(defaultSheet, sheetName);
+          renamedDefault = true;
         }
         Sheet sheet = excel[sheetName];
         sheet.appendRow(cols.map((e) => TextCellValue(e)).toList());
-        for (final row in sampleRows) {
+
+        final existing = assetsByType[assetTypeKey] ?? [];
+        final rowsToWrite = existing.isNotEmpty
+            ? existing.map((d) => mapAssetRow(d, cols)).toList()
+            : fallbackSampleRows;
+
+        for (final row in rowsToWrite) {
           sheet.appendRow(row.map((e) => TextCellValue(e)).toList());
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: cols,
+          dataRowCount: rowsToWrite.length,
+          dropdowns: buildAssetDropdowns(assetTypeKey, cols),
+          conditionalRules: buildAssetConditionalRules(),
+        ));
       }
 
       if (type == 'all' || type == 'motor') {
-        appendTab(type == 'all' ? 'Motors' : 'Motors_Template', motorCols, [
+        appendTab('motor', type == 'all' ? 'Motors' : 'Motors_Template', motorCols, [
           [
             '${_userPlantId!}-${_userUnitId!}-MTR-001', '90kW 4P 415V Primary Sizer 1 Drive Motor', 'motor', 'active', 'BF1-SIZER-01',
             'BF1-SIZER-01, BF1-SIZER-02', 'Bay-3 Shelf-B', '2022-04-15',
             'TRUE',
             'ABB', 'M3BP 280SMB 4', '3G13142001', '2022',
-            'E280117000000201', 'PO-2022-8819', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800&auto=format&fit=crop&q=60', 'Heavy duty sizer main drive motor',
+            'E280117000000201', 'PO-2022-8819', '', 'Heavy duty sizer main drive motor',
             '90', '415', '158', '45', '1485',
             '4', '50', '95.5', '0.87', '280S',
             'Foot Mounted (B3)', 'Mobil Polyrex EM', 'Induction Motor', 'S1 (Continuous)', 'Class F',
@@ -341,13 +469,13 @@ class _AssetImportPageState extends State<AssetImportPage> {
       }
 
       if (type == 'all' || type == 'brake') {
-        appendTab(type == 'all' ? 'Brakes' : 'Brakes_Template', brakeCols, [
+        appendTab('brake', type == 'all' ? 'Brakes' : 'Brakes_Template', brakeCols, [
           [
             '${_userPlantId!}-${_userUnitId!}-BRK-001', 'EHT Thruster Brake 300mm Dia', 'brake', 'active', 'BF1-CH-CRANE-01',
             'BF1-CH-CRANE-01', 'Brake Yard Bay-1', '2023-01-20',
             'TRUE',
             'Electromag', 'EHT-300-50', 'BRK-9901', '2023',
-            'E280117000000211', 'PO-2023-3301', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800&auto=format&fit=crop&q=60', 'Cast house crane main hoist brake',
+            'E280117000000211', 'PO-2023-3301', '', 'Cast house crane main hoist brake',
             'Electro-Hydraulic Thruster (EHT)', '50', 'AC', '415',
             '300', '125', 'Motor Shaft', 'M16',
             '4', '350', '250',
@@ -357,13 +485,13 @@ class _AssetImportPageState extends State<AssetImportPage> {
       }
 
       if (type == 'all' || type == 'actuator') {
-        appendTab(type == 'all' ? 'Actuators' : 'Actuators_Template', actuatorCols, [
+        appendTab('actuator', type == 'all' ? 'Actuators' : 'Actuators_Template', actuatorCols, [
           [
             '${_userPlantId!}-${_userUnitId!}-ACT-001', 'Rotork IQ35 Pro Multi-Turn Actuator 4-20mA', 'actuator', 'active', 'BF1-SNORT-VALVE',
             'BF1-SNORT-VALVE', 'Actuator Rack Bay-2', '2023-03-10',
             'TRUE',
             'Rotork', 'IQ35 Pro', 'ACT-2023-01', '2023',
-            'E280117000000221', 'PO-2023-4412', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800&auto=format&fit=crop&q=60', 'Cold blast snort valve regulating actuator',
+            'E280117000000221', 'PO-2023-4412', '', 'Cold blast snort valve regulating actuator',
             'Electric Multi-Turn', '600', '30',
             '4-20mA Modulating', 'ISO 5211 (F14)', 'Butterfly Valve', '12 Inch (DN300)',
           ]
@@ -371,13 +499,13 @@ class _AssetImportPageState extends State<AssetImportPage> {
       }
 
       if (type == 'all' || type == 'gearbox') {
-        appendTab(type == 'all' ? 'Gearboxes' : 'Gearboxes_Template', gearboxCols, [
+        appendTab('gearbox', type == 'all' ? 'Gearboxes' : 'Gearboxes_Template', gearboxCols, [
           [
             '${_userPlantId!}-${_userUnitId!}-GBX-001', 'Bevel Helical 3-Stage Heavy Duty Sizer Gearbox', 'gearbox', 'active', 'BF1-SIZER-01',
             'BF1-SIZER-01, BF1-SIZER-02', 'Heavy Storage Shed A', '2022-05-12',
             'TRUE',
             'Elecon', 'PBN 355-3', 'EL-2022-881', '2022',
-            'E280117000000231', 'PO-2022-7721', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800&auto=format&fit=crop&q=60', 'Dual roll mineral sizer speed reduction gearbox',
+            'E280117000000231', 'PO-2022-7721', '', 'Dual roll mineral sizer speed reduction gearbox',
             '90', '31.5 : 1', 'ISO VG 320', '65',
             '1480', '47', '75', '180',
             'Splash / Forced', 'Horizontal Foot',
@@ -387,13 +515,13 @@ class _AssetImportPageState extends State<AssetImportPage> {
       }
 
       if (type == 'all' || type == 'pump') {
-        appendTab(type == 'all' ? 'Pumps' : 'Pumps_Template', pumpCols, [
+        appendTab('pump', type == 'all' ? 'Pumps' : 'Pumps_Template', pumpCols, [
           [
             '${_userPlantId!}-${_userUnitId!}-PMP-001', 'End Suction Tuyere Cooling Water Pump (350 m3/h)', 'pump', 'active', 'BF1-CWP-01',
             'BF1-CWP-01, BF1-CWP-02', 'Pump Bay 2', '2021-11-25',
             'TRUE',
             'Kirloskar Brothers', 'DB 125-330', 'KBL-2021-009', '2021',
-            'E280117000000241', 'PO-2021-9920', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800&auto=format&fit=crop&q=60', 'Blast furnace tuyere cooling water circulating pump',
+            'E280117000000241', 'PO-2021-9920', '', 'Blast furnace tuyere cooling water circulating pump',
             '350', '65', '1480', '75', '330mm',
             '150', '125', 'Mechanical Seal', 'Cast Iron FG 260', 'ISO VG 68 Turbinol Oil',
             'NU 312', '7312 BECBP',
@@ -403,19 +531,32 @@ class _AssetImportPageState extends State<AssetImportPage> {
 
       // Reference Guide Sheet
       Sheet refSheet = excel['Reference_Guide'];
-      refSheet.appendRow([TextCellValue('AVAILABLE PARENT EQUIPMENTS IN UNIT: $_userUnitId')]);
-      refSheet.appendRow([TextCellValue('Raw Equipment ID (Use in parentEquipment column)'), TextCellValue('Full Document Key'), TextCellValue('Equipment Name')]);
-
-      final snapshot = await FirebaseFirestore.instance
-          .collection('master_equipments')
-          .where('plantId', isEqualTo: _userPlantId)
-          .where('unitId', isEqualTo: _userUnitId)
-          .get();
-
-      for (final doc in snapshot.docs) {
+      refSheet.appendRow([TextCellValue('AVAILABLE PARENT EQUIPMENTS IN PLANT/UNIT: $_userPlantId / $_userUnitId')]);
+      refSheet.appendRow([TextCellValue('Raw Equipment ID (Use in parentEquipment column)'), TextCellValue('Full Document Key'), TextCellValue('Equipment Name'), TextCellValue('Area')]);
+      for (final doc in eqSnapshot.docs) {
         final rawId = HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!);
-        refSheet.appendRow([TextCellValue(rawId), TextCellValue(doc.id), TextCellValue(doc.data()['name'] ?? '')]);
+        refSheet.appendRow([
+          TextCellValue(rawId),
+          TextCellValue(doc.id),
+          TextCellValue(doc.data()['name']?.toString() ?? ''),
+          TextCellValue(doc.data()['area']?.toString() ?? ''),
+        ]);
       }
+
+      // Hidden _Lookups table + workbook defined name using TABLE STRUCTURED REFERENCE
+      final lookupSheet = excel['_Lookups'];
+      lookupSheet.appendRow([TextCellValue('ParentEquipments')]);
+      final uniqueEqIds = lookupEquipmentIds.toSet().toList();
+      for (final id in uniqueEqIds) {
+        lookupSheet.appendRow([TextCellValue(id)]);
+      }
+      tableConfigs.add(ExcelSheetConfig(
+        sheetName: '_Lookups',
+        headers: const ['ParentEquipments'],
+        dataRowCount: uniqueEqIds.length,
+        uniqueIdColIndex: null,
+        isLookupTable: true,
+      ));
 
       final filename = type == 'motor'
           ? 'Motor_Import_Template.xlsx'
@@ -429,13 +570,25 @@ class _AssetImportPageState extends State<AssetImportPage> {
                           ? 'Actuator_Import_Template.xlsx'
                           : 'Asset_Master_Templates.xlsx';
 
-      final fileBytes = excel.save();
-      if (fileBytes != null) {
-        final savedPath = await downloadFile(fileBytes, filename);
+      final rawBytes = excel.save();
+      if (rawBytes != null) {
+        final enhancedBytes = ExcelTemplateEnhancer.enhance(
+          rawBytes: rawBytes,
+          sheets: tableConfigs,
+          hiddenSheetNames: const ['_Lookups'],
+          definedNames: const [
+            ExcelDefinedName(
+              name: 'Lst_ParentEquipments',
+              refersTo: 'Tbl__Lookups[ParentEquipments]',
+            ),
+          ],
+        );
+        final savedPath = await downloadFile(enhancedBytes, filename);
         if (mounted) {
+          final existingTotal = existingAssetsSnap.docs.length;
           final message = savedPath != null
-              ? 'Saved template to: $savedPath'
-              : 'Template generated successfully!';
+              ? 'Saved template ($existingTotal existing assets pre-filled) to: $savedPath'
+              : 'Template generated ($existingTotal existing assets pre-filled)!';
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(message), backgroundColor: AppColors.success, duration: const Duration(seconds: 6)),
           );

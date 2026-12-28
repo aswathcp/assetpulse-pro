@@ -1,6 +1,6 @@
 class AppVersion {
-  static const String currentVersion = '2.7.2';
-  static const String buildNumber = '2026.2.72-PRO';
+  static const String currentVersion = '2.7.3';
+  static const String buildNumber = '2026.2.73-PRO';
   static const String standardCompliance = 'ISO 55000 / IEC 60034 / IEEE 43';
 
   // GitHub Releases configuration for over-the-air updates

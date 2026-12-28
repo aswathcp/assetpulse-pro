@@ -5,7 +5,6 @@ class LocationModel {
   final String unitId;
   final String plantId;
   final String name;
-  final String type;
   final String description;
   final DateTime? createdAt;
   final String? createdBy;
@@ -17,7 +16,6 @@ class LocationModel {
     required this.unitId,
     required this.plantId,
     required this.name,
-    this.type = 'Area',
     this.description = '',
     this.createdAt,
     this.createdBy,
@@ -31,7 +29,6 @@ class LocationModel {
       unitId: map['unitId'] ?? '',
       plantId: map['plantId'] ?? '',
       name: map['name'] ?? '',
-      type: map['type'] ?? 'Area',
       description: map['description'] ?? '',
       createdAt: (map['createdAt'] as Timestamp?)?.toDate(),
       createdBy: map['createdBy'],
@@ -45,7 +42,6 @@ class LocationModel {
       'unitId': unitId,
       'plantId': plantId,
       'name': name,
-      'type': type,
       'description': description,
       'createdAt': createdAt ?? FieldValue.serverTimestamp(),
       'createdBy': createdBy,

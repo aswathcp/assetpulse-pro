@@ -977,7 +977,7 @@ class PowerFlowService {
         rawId: raw,
         name: loc.name.isNotEmpty ? loc.name : raw,
         level: PowerFlowLevel.area,
-        type: loc.type,
+        type: 'Area',
         description: loc.description,
         originalModel: loc,
       );

@@ -435,7 +435,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
       ..._allLocations.map((l) => PickerItem(
             id: l.id,
             label: l.name,
-            subtitle: l.type,
+            subtitle: l.description.isNotEmpty ? l.description : null,
             icon: Icons.place_outlined,
           )),
     ];

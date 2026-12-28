@@ -7,6 +7,7 @@ import '../../../../core/constants/app_roles.dart';
 import '../../../../core/services/auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/excel_service.dart';
+import '../../../../core/services/excel_template_enhancer.dart';
 import '../../../../core/widgets/glass_container.dart';
 import '../../../../core/widgets/animated_gradient_background.dart';
 import '../../../home/presentation/widgets/custom_app_bar.dart';
@@ -54,6 +55,9 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
   bool _isUnitLocked = false;
   String _userRole = '';
   bool _isAdmin = false;
+  // Catalog scope for Fault Types & ODC: 'plant_unit' or 'global'
+  String _catalogScope = 'plant_unit';
+  bool _includeGlobalInExport = true;
 
   // Cascading context
   List<LocationModel> _locations = [];
@@ -158,7 +162,6 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                 unitId: r.unitId,
                 plantId: r.plantId,
                 name: r.name,
-                type: 'Panel Room',
                 description: r.description,
               )).toList();
             });
@@ -277,7 +280,14 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
   }
 
   Future<void> _downloadHierarchyTemplate(String type) async {
-    if (_userUnitId == null || _userPlantId == null) {
+    final isCatalogRequest = type == 'fault_types' ||
+        type == 'odc' ||
+        type == 'odc_causes' ||
+        widget.collectionId == 'fault_types' ||
+        widget.collectionId == 'odc' ||
+        widget.collectionId == 'odc_causes';
+
+    if (!isCatalogRequest && (_userUnitId == null || _userPlantId == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Error: Select scope first.'), backgroundColor: AppColors.error),
       );
@@ -287,16 +297,83 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
     setState(() => _isProcessing = true);
     try {
       var excel = Excel.createExcel();
-      String defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
+      final String defaultSheet = excel.getDefaultSheet() ?? 'Sheet1';
+      bool renamedDefault = false;
 
-      // 1. Locations (Physical Areas) - No 'type' column!
+      Sheet getSheet(String name) {
+        if (!renamedDefault && excel.sheets.containsKey(defaultSheet)) {
+          excel.rename(defaultSheet, name);
+          renamedDefault = true;
+        }
+        return excel[name];
+      }
+
+      final List<ExcelSheetConfig> tableConfigs = [];
+      final List<String> lookupLocIds = [];
+      final List<String> lookupPrIds = [];
+      final List<String> lookupPnlIds = [];
+      final List<String> lookupFdrIds = [];
+      final Map<String, List<String>> prToPanels = {};
+      final Map<String, List<String>> pnlToFeeders = {};
+
+      final bool needHierarchyLookups = !isCatalogRequest;
+      if (needHierarchyLookups && _userPlantId != null && _userUnitId != null) {
+        final locSnap = await FirebaseFirestore.instance
+            .collection('locations')
+            .where('plantId', isEqualTo: _userPlantId)
+            .where('unitId', isEqualTo: _userUnitId)
+            .get();
+        for (final doc in locSnap.docs) {
+          lookupLocIds.add(HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!));
+        }
+
+        final prSnap = await FirebaseFirestore.instance
+            .collection('panel_rooms')
+            .where('plantId', isEqualTo: _userPlantId)
+            .where('unitId', isEqualTo: _userUnitId)
+            .get();
+        for (final doc in prSnap.docs) {
+          lookupPrIds.add(HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!));
+        }
+
+        final pnlSnap = await FirebaseFirestore.instance
+            .collection('panels')
+            .where('plantId', isEqualTo: _userPlantId)
+            .where('unitId', isEqualTo: _userUnitId)
+            .get();
+        for (final doc in pnlSnap.docs) {
+          final rawId = HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!);
+          lookupPnlIds.add(rawId);
+          final rawPr = doc.data()['panelRoomId'] != null
+              ? HierarchyService.stripPrefix(doc.data()['panelRoomId'].toString(), _userPlantId!, _userUnitId!)
+              : '';
+          if (rawPr.isNotEmpty) {
+            prToPanels.putIfAbsent(rawPr, () => []).add(rawId);
+          }
+        }
+
+        final fdrSnap = await FirebaseFirestore.instance
+            .collection('feeders')
+            .where('plantId', isEqualTo: _userPlantId)
+            .where('unitId', isEqualTo: _userUnitId)
+            .get();
+        for (final doc in fdrSnap.docs) {
+          final rawId = HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!);
+          lookupFdrIds.add(rawId);
+          final rawPnl = doc.data()['panelId'] != null
+              ? HierarchyService.stripPrefix(doc.data()['panelId'].toString(), _userPlantId!, _userUnitId!)
+              : '';
+          if (rawPnl.isNotEmpty) {
+            pnlToFeeders.putIfAbsent(rawPnl, () => []).add(rawId);
+          }
+        }
+      }
+
+      // 1. Locations (Physical Areas) - No 'type' field
       if (type == 'all' || type == 'location' || (widget.collectionId == 'locations' && type == 'single')) {
         final isSingle = type == 'location' || (widget.collectionId == 'locations' && type == 'single');
         final sheetName = isSingle ? 'Locations_Template' : 'Physical Areas';
-        if (isSingle && excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet locSheet = excel[sheetName];
+        final locSheet = getSheet(sheetName);
         final locCols = ['id', 'name', 'description'];
         locSheet.appendRow(locCols.map((e) => TextCellValue(e)).toList());
 
@@ -306,6 +383,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             .where('unitId', isEqualTo: _userUnitId)
             .get();
 
+        int rowCount = 0;
         if (locSnap.docs.isNotEmpty) {
           for (final doc in locSnap.docs) {
             final data = doc.data();
@@ -315,22 +393,36 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['name']?.toString() ?? ''),
               TextCellValue(data['description']?.toString() ?? ''),
             ]);
+            rowCount++;
           }
         } else {
-          locSheet.appendRow([TextCellValue('CAST-HOUSE'), TextCellValue('Blast Furnace Cast House Floor'), TextCellValue('Hot metal tapping floor')]);
-          locSheet.appendRow([TextCellValue('SIZER-AREA'), TextCellValue('Primary Sizer & Screening Plant'), TextCellValue('Raw ore reduction area')]);
-          locSheet.appendRow([TextCellValue('WTP-AREA'), TextCellValue('Water Treatment & Cooling Tower'), TextCellValue('Circulation pump station')]);
+          final samples = [
+            ['CAST-HOUSE', 'Blast Furnace Cast House Floor', 'Hot metal tapping floor'],
+            ['SIZER-AREA', 'Primary Sizer & Screening Plant', 'Raw ore reduction area'],
+            ['WTP-AREA', 'Water Treatment & Cooling Tower', 'Circulation pump station'],
+          ];
+          for (final s in samples) {
+            locSheet.appendRow(s.map((e) => TextCellValue(e)).toList());
+            if (!lookupLocIds.contains(s[0])) lookupLocIds.add(s[0]);
+            rowCount++;
+          }
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: locCols,
+          dataRowCount: rowCount,
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+          ],
+        ));
       }
 
       // 2. Panel Rooms (Substations)
       if (type == 'all' || type == 'panel_room' || (widget.collectionId == 'panel_rooms' && type == 'single')) {
         final isSingle = type == 'panel_room' || (widget.collectionId == 'panel_rooms' && type == 'single');
         final sheetName = isSingle ? 'Panel_Rooms_Template' : 'Panel Rooms';
-        if (isSingle && excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet prSheet = excel[sheetName];
+        final prSheet = getSheet(sheetName);
         final prCols = ['id', 'name', 'description', 'locationId'];
         prSheet.appendRow(prCols.map((e) => TextCellValue(e)).toList());
 
@@ -340,6 +432,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             .where('unitId', isEqualTo: _userUnitId)
             .get();
 
+        int rowCount = 0;
         if (prSnap.docs.isNotEmpty) {
           for (final doc in prSnap.docs) {
             final data = doc.data();
@@ -351,23 +444,47 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['description']?.toString() ?? ''),
               TextCellValue(rawLocId),
             ]);
+            rowCount++;
           }
         } else {
-          prSheet.appendRow([TextCellValue('MCC-ROOM-01'), TextCellValue('Main Cast House MCC Room 1'), TextCellValue('Substation 1 housing main drives'), TextCellValue('CAST-HOUSE')]);
-          prSheet.appendRow([TextCellValue('MCC-ROOM-02'), TextCellValue('Secondary Sizer MCC Room 2'), TextCellValue('Substation 2 housing sizers'), TextCellValue('SIZER-AREA')]);
-          prSheet.appendRow([TextCellValue('WTP-ELEC-ROOM'), TextCellValue('WTP Electrical Control Room'), TextCellValue('Water treatment substation'), TextCellValue('WTP-AREA')]);
+          final samples = [
+            ['MCC-ROOM-01', 'Main Cast House MCC Room 1', 'Substation 1 housing main drives', 'CAST-HOUSE'],
+            ['MCC-ROOM-02', 'Secondary Sizer MCC Room 2', 'Substation 2 housing sizers', 'SIZER-AREA'],
+            ['WTP-ELEC-ROOM', 'WTP Electrical Control Room', 'Water treatment substation', 'WTP-AREA'],
+          ];
+          for (final s in samples) {
+            prSheet.appendRow(s.map((e) => TextCellValue(e)).toList());
+            if (!lookupPrIds.contains(s[0])) lookupPrIds.add(s[0]);
+            rowCount++;
+          }
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: prCols,
+          dataRowCount: rowCount,
+          dropdowns: [
+            const ExcelDropdownRule(
+              colIndex: 4,
+              formula: 'Lst_Locations',
+              isRangeOrFormula: true,
+              promptTitle: 'Physical Area',
+              prompt: 'Select parent locationId from Physical Areas table',
+              allowCustom: true,
+            ),
+          ],
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+          ],
+        ));
       }
 
-      // 3. Panels (MCCs / PCCs)
+      // 3. Panels (MCCs / PCCs) - includes 'locationId' aligned with PanelModel
       if (type == 'all' || type == 'panel' || (widget.collectionId == 'panels' && type == 'single')) {
         final isSingle = type == 'panel' || (widget.collectionId == 'panels' && type == 'single');
         final sheetName = isSingle ? 'Panels_Template' : 'Panels';
-        if (isSingle && excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet pnlSheet = excel[sheetName];
-        final pnlCols = ['id', 'name', 'type', 'description', 'panelRoomId', 'voltageLevel', 'busSections'];
+        final pnlSheet = getSheet(sheetName);
+        final pnlCols = ['id', 'name', 'type', 'description', 'locationId', 'panelRoomId', 'voltageLevel', 'busSections'];
         pnlSheet.appendRow(pnlCols.map((e) => TextCellValue(e)).toList());
 
         final pnlSnap = await FirebaseFirestore.instance
@@ -376,10 +493,12 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             .where('unitId', isEqualTo: _userUnitId)
             .get();
 
+        int rowCount = 0;
         if (pnlSnap.docs.isNotEmpty) {
           for (final doc in pnlSnap.docs) {
             final data = doc.data();
             final rawId = HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!);
+            final rawLocId = data['locationId'] != null ? HierarchyService.stripPrefix(data['locationId'].toString(), _userPlantId!, _userUnitId!) : '';
             final rawPrId = data['panelRoomId'] != null ? HierarchyService.stripPrefix(data['panelRoomId'].toString(), _userPlantId!, _userUnitId!) : '';
             final busSec = HierarchyService.formatBusSectionsForDisplay(data['busSections']);
             pnlSheet.appendRow([
@@ -387,26 +506,65 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['name']?.toString() ?? ''),
               TextCellValue(data['type']?.toString() ?? 'MCC'),
               TextCellValue(data['description']?.toString() ?? ''),
+              TextCellValue(rawLocId),
               TextCellValue(rawPrId),
               TextCellValue(data['voltageLevel']?.toString() ?? '415V'),
               TextCellValue(busSec),
             ]);
+            rowCount++;
           }
         } else {
-          pnlSheet.appendRow([TextCellValue('MCC-01'), TextCellValue('415V Cast House Main MCC Panel 1'), TextCellValue('MCC'), TextCellValue('Fed from TR-1'), TextCellValue('MCC-ROOM-01'), TextCellValue('415V'), TextCellValue('MAIN')]);
-          pnlSheet.appendRow([TextCellValue('MCC-02'), TextCellValue('415V Sizer Drives MCC Panel 2'), TextCellValue('MCC'), TextCellValue('Fed from TR-2'), TextCellValue('MCC-ROOM-02'), TextCellValue('415V'), TextCellValue('MAIN')]);
-          pnlSheet.appendRow([TextCellValue('415V-LT-PCC1'), TextCellValue('415V Main Power Control Center 1'), TextCellValue('PCC'), TextCellValue('Split bus switchboard'), TextCellValue('MCC-ROOM-01'), TextCellValue('415V'), TextCellValue('SEC-1 & 2')]);
+          final samples = [
+            ['MCC-01', '415V Cast House Main MCC Panel 1', 'MCC', 'Fed from TR-1', 'CAST-HOUSE', 'MCC-ROOM-01', '415V', 'MAIN'],
+            ['MCC-02', '415V Sizer Drives MCC Panel 2', 'MCC', 'Fed from TR-2', 'SIZER-AREA', 'MCC-ROOM-02', '415V', 'MAIN'],
+            ['415V-LT-PCC1', '415V Main Power Control Center 1', 'PCC', 'Split bus switchboard', 'CAST-HOUSE', 'MCC-ROOM-01', '415V', 'SEC-1 & 2'],
+          ];
+          for (final s in samples) {
+            pnlSheet.appendRow(s.map((e) => TextCellValue(e)).toList());
+            if (!lookupPnlIds.contains(s[0])) lookupPnlIds.add(s[0]);
+            prToPanels.putIfAbsent(s[5], () => []).add(s[0]);
+            rowCount++;
+          }
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: pnlCols,
+          dataRowCount: rowCount,
+          dropdowns: [
+            ExcelDropdownRule.inline(colIndex: 3, options: HierarchyService.panelTypes, promptTitle: 'Panel Type', prompt: 'Select MCC, PCC, LDB, or Control Panel'),
+            const ExcelDropdownRule(
+              colIndex: 5,
+              formula: 'Lst_Locations',
+              isRangeOrFormula: true,
+              promptTitle: 'Physical Area',
+              prompt: 'Select parent locationId from Physical Areas table',
+              allowCustom: true,
+            ),
+            const ExcelDropdownRule(
+              colIndex: 6,
+              formula: 'Lst_PanelRooms',
+              isRangeOrFormula: true,
+              promptTitle: 'Panel Room',
+              prompt: 'Select parent panelRoomId from Panel Rooms table',
+              allowCustom: true,
+            ),
+            ExcelDropdownRule.inline(colIndex: 7, options: HierarchyService.voltageLevels, promptTitle: 'Voltage Level', prompt: 'Select operating voltage'),
+            ExcelDropdownRule.inline(colIndex: 8, options: HierarchyService.busSectionOptions, promptTitle: 'Bus Sections', prompt: 'MAIN or SEC-1 & 2'),
+          ],
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 3, type: 'equal', matchValue: 'PCC', style: ExcelHighlightStyle.blue),
+            ExcelConditionalRule(colIndex: 8, type: 'equal', matchValue: 'SEC-1 & 2', style: ExcelHighlightStyle.amber),
+          ],
+        ));
       }
 
       // 4. Feeders
       if (type == 'all' || type == 'feeder' || (widget.collectionId == 'feeders' && type == 'single')) {
         final isSingle = type == 'feeder' || (widget.collectionId == 'feeders' && type == 'single');
         final sheetName = isSingle ? 'Feeders_Template' : 'Feeders';
-        if (isSingle && excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet fdrSheet = excel[sheetName];
+        final fdrSheet = getSheet(sheetName);
         final fdrCols = ['id', 'name', 'type', 'description', 'panelId', 'busSection', 'operatingState', 'upstreamFeederId'];
         fdrSheet.appendRow(fdrCols.map((e) => TextCellValue(e)).toList());
 
@@ -416,6 +574,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             .where('unitId', isEqualTo: _userUnitId)
             .get();
 
+        int rowCount = 0;
         if (fdrSnap.docs.isNotEmpty) {
           for (final doc in fdrSnap.docs) {
             final data = doc.data();
@@ -432,22 +591,62 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['operatingState']?.toString() ?? 'CLOSED'),
               TextCellValue(rawUpFdrId),
             ]);
+            rowCount++;
           }
         } else {
-          fdrSheet.appendRow([TextCellValue('INCOMER-1'), TextCellValue('1600A Incomer ACB Feeder 1'), TextCellValue('Incomer'), TextCellValue('From 2MVA Transformer 1'), TextCellValue('415V-LT-PCC1'), TextCellValue('SEC-1'), TextCellValue('CLOSED'), TextCellValue('TR-5.5MVA-1')]);
-          fdrSheet.appendRow([TextCellValue('PCC1-BC-01'), TextCellValue('Bus Coupler BC-01'), TextCellValue('Bus Coupler'), TextCellValue('Couples Section 1 & 2'), TextCellValue('415V-LT-PCC1'), TextCellValue('SEC-1 & 2'), TextCellValue('OPEN'), TextCellValue('')]);
-          fdrSheet.appendRow([TextCellValue('SIZER-MTR-FDR'), TextCellValue('160A Sizer Drive Feeder'), TextCellValue('Feeder'), TextCellValue('Sizer motor module'), TextCellValue('MCC-02'), TextCellValue('MAIN'), TextCellValue('CLOSED'), TextCellValue('')]);
+          final samples = [
+            ['INCOMER-1', '1600A Incomer ACB Feeder 1', 'Incomer', 'From 2MVA Transformer 1', '415V-LT-PCC1', 'SEC-1', 'CLOSED', 'TR-5.5MVA-1'],
+            ['PCC1-BC-01', 'Bus Coupler BC-01', 'Bus Coupler', 'Couples Section 1 & 2', '415V-LT-PCC1', 'SEC-1 & 2', 'OPEN', ''],
+            ['SIZER-MTR-FDR', '160A Sizer Drive Feeder', 'Feeder', 'Sizer motor module', 'MCC-02', 'MAIN', 'CLOSED', ''],
+          ];
+          for (final s in samples) {
+            fdrSheet.appendRow(s.map((e) => TextCellValue(e)).toList());
+            if (!lookupFdrIds.contains(s[0])) lookupFdrIds.add(s[0]);
+            pnlToFeeders.putIfAbsent(s[4], () => []).add(s[0]);
+            rowCount++;
+          }
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: fdrCols,
+          dataRowCount: rowCount,
+          dropdowns: [
+            ExcelDropdownRule.inline(colIndex: 3, options: HierarchyService.feederTypes, promptTitle: 'Feeder Type', prompt: 'Select feeder category'),
+            const ExcelDropdownRule(
+              colIndex: 5,
+              formula: 'Lst_Panels',
+              isRangeOrFormula: true,
+              promptTitle: 'Parent Panel',
+              prompt: 'Select panelId from Panels table',
+              allowCustom: true,
+            ),
+            ExcelDropdownRule.inline(colIndex: 6, options: HierarchyService.feederBusSectionOptions, promptTitle: 'Bus Section', prompt: 'MAIN, SEC-1, SEC-2, or SEC-1 & 2'),
+            ExcelDropdownRule.inline(colIndex: 7, options: HierarchyService.feederOperatingStates, promptTitle: 'Operating State', prompt: 'CLOSED, OPEN, TRIPPED, or ISOLATED'),
+            const ExcelDropdownRule(
+              colIndex: 8,
+              formula: 'Lst_Feeders',
+              isRangeOrFormula: true,
+              promptTitle: 'Upstream Feeder',
+              prompt: 'Optional upstream feeder / transformer ID',
+              allowCustom: true,
+            ),
+          ],
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 7, type: 'equal', matchValue: 'CLOSED', style: ExcelHighlightStyle.green),
+            ExcelConditionalRule(colIndex: 7, type: 'equal', matchValue: 'OPEN', style: ExcelHighlightStyle.amber),
+            ExcelConditionalRule(colIndex: 7, type: 'equal', matchValue: 'TRIPPED', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 7, type: 'equal', matchValue: 'ISOLATED', style: ExcelHighlightStyle.red),
+          ],
+        ));
       }
 
       // 5. Transformers
       if (type == 'all' || type == 'transformer' || (widget.collectionId == 'transformers' && type == 'single')) {
         final isSingle = type == 'transformer' || (widget.collectionId == 'transformers' && type == 'single');
         final sheetName = isSingle ? 'Transformers_Template' : 'Transformers';
-        if (isSingle && excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet trSheet = excel[sheetName];
+        final trSheet = getSheet(sheetName);
         final trCols = ['id', 'name', 'windingType', 'ratingKva', 'primaryVoltage', 'secondaryVoltage', 'tertiaryVoltage', 'primarySourceFeederId', 'secondaryTargetPanelId', 'tertiaryTargetPanelId', 'locationId'];
         trSheet.appendRow(trCols.map((e) => TextCellValue(e)).toList());
 
@@ -457,6 +656,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             .where('unitId', isEqualTo: _userUnitId)
             .get();
 
+        int rowCount = 0;
         if (trSnap.docs.isNotEmpty) {
           for (final doc in trSnap.docs) {
             final data = doc.data();
@@ -478,6 +678,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(rawTertPnlId),
               TextCellValue(rawLocId),
             ]);
+            rowCount++;
           }
         } else {
           trSheet.appendRow([
@@ -493,18 +694,36 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             TextCellValue('415V-LT-PCC1'),
             TextCellValue('SUBSTATION-YARD'),
           ]);
+          rowCount = 1;
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: trCols,
+          dataRowCount: rowCount,
+          dropdowns: [
+            ExcelDropdownRule.inline(colIndex: 3, options: HierarchyService.transformerWindingTypes, promptTitle: 'Winding Type', prompt: 'two_winding or three_winding'),
+            ExcelDropdownRule.inline(colIndex: 5, options: HierarchyService.voltageLevels),
+            ExcelDropdownRule.inline(colIndex: 6, options: HierarchyService.voltageLevels),
+            ExcelDropdownRule.inline(colIndex: 7, options: HierarchyService.tertiaryVoltageLevels),
+            const ExcelDropdownRule(colIndex: 8, formula: 'Lst_Feeders', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Source Feeder', prompt: 'Select from Feeders table'),
+            const ExcelDropdownRule(colIndex: 9, formula: 'Lst_Panels', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Secondary Panel', prompt: 'Select from Panels table'),
+            const ExcelDropdownRule(colIndex: 10, formula: 'Lst_Panels', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Tertiary Panel', prompt: 'Select from Panels table'),
+            const ExcelDropdownRule(colIndex: 11, formula: 'Lst_Locations', isRangeOrFormula: true, allowCustom: true, promptTitle: 'Location', prompt: 'Select from Physical Areas table'),
+          ],
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 3, type: 'equal', matchValue: 'three_winding', style: ExcelHighlightStyle.blue),
+          ],
+        ));
       }
 
-      // 5. Master Equipment
+      // 6. Master Equipment - includes 'area' aligned with MasterEquipmentModel
       if (type == 'all' || type == 'master_equipment' || (widget.collectionId == 'master_equipments' && type == 'single')) {
         final isSingle = type == 'master_equipment' || (widget.collectionId == 'master_equipments' && type == 'single');
         final sheetName = isSingle ? 'Master_Equipment_Template' : 'Master Equipment';
-        if (isSingle && excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet meSheet = excel[sheetName];
-        final meCols = ['id', 'name', 'type', 'description', 'locationId', 'panelRoomId', 'panelId', 'feederId'];
+        final meSheet = getSheet(sheetName);
+        final meCols = ['id', 'name', 'area', 'type', 'description', 'locationId', 'panelRoomId', 'panelId', 'feederId'];
         meSheet.appendRow(meCols.map((e) => TextCellValue(e)).toList());
 
         final meSnap = await FirebaseFirestore.instance
@@ -513,6 +732,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             .where('unitId', isEqualTo: _userUnitId)
             .get();
 
+        int rowCount = 0;
         if (meSnap.docs.isNotEmpty) {
           for (final doc in meSnap.docs) {
             final data = doc.data();
@@ -525,45 +745,106 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             meSheet.appendRow([
               TextCellValue(rawId),
               TextCellValue(data['name']?.toString() ?? ''),
-              TextCellValue(data['type']?.toString() ?? 'Machinery'),
+              TextCellValue(data['area']?.toString() ?? ''),
+              TextCellValue(data['type']?.toString() ?? 'Other'),
               TextCellValue(data['description']?.toString() ?? ''),
               TextCellValue(rawLocId),
               TextCellValue(rawPrId),
               TextCellValue(rawPnlId),
               TextCellValue(rawFdrId),
             ]);
+            rowCount++;
           }
         } else {
-          meSheet.appendRow([
-            TextCellValue('BF1-SIZER-01'),
-            TextCellValue('Primary Sizer Machine 1'),
-            TextCellValue('Crushing & Sizing'),
-            TextCellValue('Heavy duty mineral sizer'),
-            TextCellValue('SIZER-AREA'),
-            TextCellValue('MCC-ROOM-02'),
-            TextCellValue('MCC-02'),
-            TextCellValue('SIZER-MTR-FDR'),
-          ]);
-          meSheet.appendRow([
-            TextCellValue('BF1-CH-CRANE-01'),
-            TextCellValue('Cast House 60T Hot Metal Crane 1'),
-            TextCellValue('EOT Crane'),
-            TextCellValue('60/10T Cast house crane'),
-            TextCellValue('CAST-HOUSE'),
-            TextCellValue('MCC-ROOM-01'),
-            TextCellValue('MCC-01'),
-            TextCellValue('CRANE-BUS-FDR'),
-          ]);
+          final samples = [
+            ['BF1-SIZER-01', 'Primary Sizer Machine 1', 'Sizing Plant', 'Mill', 'Heavy duty mineral sizer', 'SIZER-AREA', 'MCC-ROOM-02', 'MCC-02', 'SIZER-MTR-FDR'],
+            ['BF1-CH-CRANE-01', 'Cast House 60T Hot Metal Crane 1', 'Cast House', 'Crane', '60/10T Cast house crane', 'CAST-HOUSE', 'MCC-ROOM-01', 'MCC-01', 'CRANE-BUS-FDR'],
+          ];
+          for (final s in samples) {
+            meSheet.appendRow(s.map((e) => TextCellValue(e)).toList());
+            rowCount++;
+          }
         }
+
+        // Cascading INDIRECT for panelId (from panelRoomId) and feederId (from panelId)
+        final bool hasCascadingPrPanels = prToPanels.isNotEmpty;
+        final bool hasCascadingPnlFeeders = pnlToFeeders.isNotEmpty;
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: meCols,
+          dataRowCount: rowCount,
+          dropdowns: [
+            const ExcelDropdownRule(
+              colIndex: 4,
+              formula: 'Lst_EquipmentTypes',
+              isRangeOrFormula: true,
+              promptTitle: 'Equipment Type',
+              prompt: 'Select standardized type',
+              allowCustom: true,
+            ),
+            const ExcelDropdownRule(
+              colIndex: 6,
+              formula: 'Lst_Locations',
+              isRangeOrFormula: true,
+              promptTitle: 'Physical Area',
+              prompt: 'Required: Select locationId from Physical Areas table',
+              allowCustom: true,
+            ),
+            const ExcelDropdownRule(
+              colIndex: 7,
+              formula: 'Lst_PanelRooms',
+              isRangeOrFormula: true,
+              promptTitle: 'Panel Room (Optional)',
+              prompt: 'Select panelRoomId to filter Panels',
+              allowCustom: true,
+            ),
+            if (hasCascadingPrPanels)
+              const ExcelDropdownRule(
+                colIndex: 8,
+                formula: 'IF(G2="",Lst_Panels,INDIRECT("PR_"&SUBSTITUTE(SUBSTITUTE(G2,"-","_")," ","_")))',
+                isRangeOrFormula: true,
+                promptTitle: 'Panel (Cascading)',
+                prompt: 'Filtered by selected Panel Room (panelRoomId)',
+                allowCustom: true,
+              )
+            else
+              const ExcelDropdownRule(
+                colIndex: 8,
+                formula: 'Lst_Panels',
+                isRangeOrFormula: true,
+                promptTitle: 'Panel (Optional)',
+                allowCustom: true,
+              ),
+            if (hasCascadingPnlFeeders)
+              const ExcelDropdownRule(
+                colIndex: 9,
+                formula: 'IF(H2="",Lst_Feeders,INDIRECT("PNL_"&SUBSTITUTE(SUBSTITUTE(H2,"-","_")," ","_")))',
+                isRangeOrFormula: true,
+                promptTitle: 'Feeder (Cascading)',
+                prompt: 'Filtered by selected Panel (panelId)',
+                allowCustom: true,
+              )
+            else
+              const ExcelDropdownRule(
+                colIndex: 9,
+                formula: 'Lst_Feeders',
+                isRangeOrFormula: true,
+                promptTitle: 'Feeder (Optional)',
+                allowCustom: true,
+              ),
+          ],
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 6, type: 'blanks', style: ExcelHighlightStyle.amber),
+          ],
+        ));
       }
 
-      // 6. Fault Types
+      // 7. Fault Types (Global or Plant/Unit specific, NO 100-row cap)
       if (type == 'fault_types' || widget.collectionId == 'fault_types') {
         final sheetName = 'Fault_Types_Master';
-        if (excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet ftSheet = excel[sheetName];
+        final ftSheet = getSheet(sheetName);
         final ftCols = [
           'Fault_Code', 'Fault_Name', 'Discipline', 'Target_Equipment',
           'Default_Severity', 'Target_SLA_Hours', 'Diagnostic_Checks', 'Corrective_Action',
@@ -571,10 +852,23 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
         ];
         ftSheet.appendRow(ftCols.map((e) => TextCellValue(e)).toList());
 
-        final ftSnap = await FirebaseFirestore.instance.collection('fault_types').limit(100).get();
-        if (ftSnap.docs.isNotEmpty) {
-          for (final doc in ftSnap.docs) {
+        final ftSnap = await FirebaseFirestore.instance.collection('fault_types').get();
+        final filteredDocs = ftSnap.docs.where((doc) {
+          final d = doc.data();
+          final p = (d['Plant_ID'] ?? d['plantId'] ?? 'GLOBAL').toString().trim().toUpperCase();
+          final u = (d['Unit_ID'] ?? d['unitId'] ?? 'GLOBAL').toString().trim().toUpperCase();
+          final isGlobalDoc = p == 'GLOBAL' || u == 'GLOBAL' || u == 'ALL';
+          if (_catalogScope == 'global') return isGlobalDoc;
+          final matchesScope = p == (_userPlantId ?? '').toUpperCase() && u == (_userUnitId ?? '').toUpperCase();
+          return matchesScope || (_includeGlobalInExport && isGlobalDoc);
+        }).toList();
+
+        int rowCount = 0;
+        if (filteredDocs.isNotEmpty) {
+          for (final doc in filteredDocs) {
             final data = doc.data();
+            final p = data['Plant_ID']?.toString() ?? data['plantId']?.toString() ?? 'GLOBAL';
+            final u = data['Unit_ID']?.toString() ?? data['unitId']?.toString() ?? 'GLOBAL';
             ftSheet.appendRow([
               TextCellValue(data['Fault_Code']?.toString() ?? data['faultCode']?.toString() ?? doc.id),
               TextCellValue(data['Fault_Name']?.toString() ?? data['faultName']?.toString() ?? data['name']?.toString() ?? ''),
@@ -584,18 +878,21 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['Target_SLA_Hours']?.toString() ?? data['targetSlaHours']?.toString() ?? '2'),
               TextCellValue(data['Diagnostic_Checks']?.toString() ?? data['diagnosticChecks']?.toString() ?? ''),
               TextCellValue(data['Corrective_Action']?.toString() ?? data['correctiveAction']?.toString() ?? ''),
-              TextCellValue(data['Plant_ID']?.toString() ?? data['plantId']?.toString() ?? _userPlantId ?? 'GLOBAL'),
-              TextCellValue(data['Unit_ID']?.toString() ?? data['unitId']?.toString() ?? _userUnitId ?? 'GLOBAL'),
+              TextCellValue(p),
+              TextCellValue(u),
             ]);
+            rowCount++;
           }
         } else {
+          final defP = _catalogScope == 'global' ? 'GLOBAL' : (_userPlantId ?? 'GLOBAL');
+          final defU = _catalogScope == 'global' ? 'GLOBAL' : (_userUnitId ?? 'GLOBAL');
           ftSheet.appendRow([
             TextCellValue('FT-CON-01'), TextCellValue('Contactor Welded / Pitted Contacts'),
             TextCellValue('Electrical'), TextCellValue('Contactors, Motor Feeders'),
             TextCellValue('Critical'), TextCellValue('1'),
             TextCellValue('Measure contact continuity across poles; inspect silver tip puddle'),
             TextCellValue('Replace contact pole kit / contactor unit; check motor FLC'),
-            TextCellValue(_userPlantId ?? 'GLOBAL'), TextCellValue(_userUnitId ?? 'GLOBAL'),
+            TextCellValue(defP), TextCellValue(defU),
           ]);
           ftSheet.appendRow([
             TextCellValue('FT-VFD-01'), TextCellValue('VFD Inverter Overcurrent Trip (F001)'),
@@ -603,18 +900,36 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             TextCellValue('Critical'), TextCellValue('1'),
             TextCellValue('Megger motor cable; test IGBT module for collector-emitter short'),
             TextCellValue('Replace faulty IGBT / VFD unit; verify motor insulation & dV/dt filter'),
-            TextCellValue(_userPlantId ?? 'GLOBAL'), TextCellValue(_userUnitId ?? 'GLOBAL'),
+            TextCellValue(defP), TextCellValue(defU),
           ]);
+          rowCount = 2;
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: ftCols,
+          dataRowCount: rowCount,
+          dropdowns: [
+            ExcelDropdownRule.inline(colIndex: 3, options: const ['Electrical', 'Mechanical', 'Instrumentation', 'Operations', 'Civil', 'Utility']),
+            ExcelDropdownRule.inline(colIndex: 5, options: const ['Critical', 'Major', 'Minor', 'Low']),
+            ExcelDropdownRule.inline(colIndex: 9, options: ['GLOBAL', ...HierarchyService().getPlants()], allowCustom: true, promptTitle: 'Plant ID', prompt: 'Use GLOBAL for all plants'),
+            ExcelDropdownRule.inline(colIndex: 10, options: ['GLOBAL', 'ALL', ...(_userPlantId != null ? HierarchyService().getUnitsForPlant(_userPlantId!) : <String>[])], allowCustom: true, promptTitle: 'Unit ID', prompt: 'Use GLOBAL for all units'),
+          ],
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 5, type: 'equal', matchValue: 'Critical', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 5, type: 'equal', matchValue: 'Major', style: ExcelHighlightStyle.amber),
+            ExcelConditionalRule(colIndex: 5, type: 'equal', matchValue: 'Minor', style: ExcelHighlightStyle.green),
+            ExcelConditionalRule(colIndex: 5, type: 'equal', matchValue: 'Low', style: ExcelHighlightStyle.green),
+            ExcelConditionalRule(colIndex: 9, type: 'equal', matchValue: 'GLOBAL', style: ExcelHighlightStyle.blue),
+          ],
+        ));
       }
 
-      // 7. ODC Causes
+      // 8. ODC Causes (Global or Plant/Unit specific, NO 100-row cap)
       if (type == 'odc' || type == 'odc_causes' || widget.collectionId == 'odc' || widget.collectionId == 'odc_causes') {
         final sheetName = 'ODC_Master';
-        if (excel.sheets.containsKey(defaultSheet)) {
-          excel.rename(defaultSheet, sheetName);
-        }
-        Sheet odcSheet = excel[sheetName];
+        final odcSheet = getSheet(sheetName);
         final odcCols = [
           'ODC_ID', 'Discipline', 'Equipment_Category', 'Object_Part',
           'Damage_Mode', 'Root_Cause', 'ISO_14224_Code', 'Severity',
@@ -622,13 +937,26 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
         ];
         odcSheet.appendRow(odcCols.map((e) => TextCellValue(e)).toList());
 
-        var odcSnap = await FirebaseFirestore.instance.collection('odc').limit(100).get();
+        var odcSnap = await FirebaseFirestore.instance.collection('odc').get();
         if (odcSnap.docs.isEmpty) {
-          odcSnap = await FirebaseFirestore.instance.collection('odc_causes').limit(100).get();
+          odcSnap = await FirebaseFirestore.instance.collection('odc_causes').get();
         }
-        if (odcSnap.docs.isNotEmpty) {
-          for (final doc in odcSnap.docs) {
+        final filteredDocs = odcSnap.docs.where((doc) {
+          final d = doc.data();
+          final p = (d['Plant_ID'] ?? d['plantId'] ?? 'GLOBAL').toString().trim().toUpperCase();
+          final u = (d['Unit_ID'] ?? d['unitId'] ?? 'GLOBAL').toString().trim().toUpperCase();
+          final isGlobalDoc = p == 'GLOBAL' || u == 'GLOBAL' || u == 'ALL';
+          if (_catalogScope == 'global') return isGlobalDoc;
+          final matchesScope = p == (_userPlantId ?? '').toUpperCase() && u == (_userUnitId ?? '').toUpperCase();
+          return matchesScope || (_includeGlobalInExport && isGlobalDoc);
+        }).toList();
+
+        int rowCount = 0;
+        if (filteredDocs.isNotEmpty) {
+          for (final doc in filteredDocs) {
             final data = doc.data();
+            final p = data['Plant_ID']?.toString() ?? data['plantId']?.toString() ?? 'GLOBAL';
+            final u = data['Unit_ID']?.toString() ?? data['unitId']?.toString() ?? 'GLOBAL';
             odcSheet.appendRow([
               TextCellValue(data['ODC_ID']?.toString() ?? data['odcId']?.toString() ?? doc.id),
               TextCellValue(data['Discipline']?.toString() ?? data['discipline']?.toString() ?? data['category']?.toString() ?? 'Electrical'),
@@ -639,45 +967,154 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['ISO_14224_Code']?.toString() ?? data['isoCode']?.toString() ?? ''),
               TextCellValue(data['Severity']?.toString() ?? data['severity']?.toString() ?? 'Critical'),
               TextCellValue(data['Recommended_Action']?.toString() ?? data['recommendedAction']?.toString() ?? ''),
-              TextCellValue(data['Plant_ID']?.toString() ?? data['plantId']?.toString() ?? _userPlantId ?? 'GLOBAL'),
-              TextCellValue(data['Unit_ID']?.toString() ?? data['unitId']?.toString() ?? _userUnitId ?? 'GLOBAL'),
+              TextCellValue(p),
+              TextCellValue(u),
             ]);
+            rowCount++;
           }
         } else {
+          final defP = _catalogScope == 'global' ? 'GLOBAL' : (_userPlantId ?? 'GLOBAL');
+          final defU = _catalogScope == 'global' ? 'GLOBAL' : (_userUnitId ?? 'GLOBAL');
           odcSheet.appendRow([
             TextCellValue('ODC-CON-01'), TextCellValue('Electrical'), TextCellValue('Contactor'),
             TextCellValue('Main Power Contacts / Tips'), TextCellValue('Contacts Welded / Fused Together'),
             TextCellValue('High Inrush Current / Mechanical Jam in Load'), TextCellValue('E-3.1'),
             TextCellValue('Critical'), TextCellValue('Replace contactor power pole kit; inspect motor load for locked rotor'),
-            TextCellValue(_userPlantId ?? 'GLOBAL'), TextCellValue(_userUnitId ?? 'GLOBAL'),
+            TextCellValue(defP), TextCellValue(defU),
           ]);
           odcSheet.appendRow([
             TextCellValue('ODC-BRK-01'), TextCellValue('Mechanical'), TextCellValue('Industrial Brake'),
             TextCellValue('Brake Shoe Friction Lining'), TextCellValue('Lining Worn Out to Rivet Level'),
             TextCellValue('Normal Friction Wear / High Braking Frequency'), TextCellValue('M-3.1'),
             TextCellValue('Critical'), TextCellValue('Replace woven non-asbestos friction lining; adjust brake clearance'),
-            TextCellValue(_userPlantId ?? 'GLOBAL'), TextCellValue(_userUnitId ?? 'GLOBAL'),
+            TextCellValue(defP), TextCellValue(defU),
           ]);
+          rowCount = 2;
         }
+
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: sheetName,
+          headers: odcCols,
+          dataRowCount: rowCount,
+          dropdowns: [
+            ExcelDropdownRule.inline(colIndex: 2, options: const ['Electrical', 'Mechanical', 'Instrumentation', 'Operations', 'Civil', 'Utility']),
+            ExcelDropdownRule.inline(colIndex: 8, options: const ['Critical', 'Major', 'Minor', 'Low']),
+            ExcelDropdownRule.inline(colIndex: 10, options: ['GLOBAL', ...HierarchyService().getPlants()], allowCustom: true, promptTitle: 'Plant ID', prompt: 'Use GLOBAL for all plants'),
+            ExcelDropdownRule.inline(colIndex: 11, options: ['GLOBAL', 'ALL', ...(_userPlantId != null ? HierarchyService().getUnitsForPlant(_userPlantId!) : <String>[])], allowCustom: true, promptTitle: 'Unit ID', prompt: 'Use GLOBAL for all units'),
+          ],
+          conditionalRules: const [
+            ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 8, type: 'equal', matchValue: 'Critical', style: ExcelHighlightStyle.red),
+            ExcelConditionalRule(colIndex: 8, type: 'equal', matchValue: 'Major', style: ExcelHighlightStyle.amber),
+            ExcelConditionalRule(colIndex: 8, type: 'equal', matchValue: 'Minor', style: ExcelHighlightStyle.green),
+            ExcelConditionalRule(colIndex: 8, type: 'equal', matchValue: 'Low', style: ExcelHighlightStyle.green),
+            ExcelConditionalRule(colIndex: 10, type: 'equal', matchValue: 'GLOBAL', style: ExcelHighlightStyle.blue),
+          ],
+        ));
       }
 
-      // 8. Reference Guide Sheet
+      // 9. Reference Guide Sheet
       if (type == 'all') {
         Sheet refSheet = excel['Reference_Guide'];
         refSheet.appendRow([TextCellValue('HIERARCHY MASTER DATA STRUCTURE & LINKING GUIDE')]);
         refSheet.appendRow([TextCellValue('Tier'), TextCellValue('Sheet Name'), TextCellValue('ID Tag Format'), TextCellValue('Parent Link Column'), TextCellValue('Description')]);
         refSheet.appendRow([TextCellValue('Tier 1'), TextCellValue('Physical Areas'), TextCellValue('CAST-HOUSE, SIZER-AREA'), TextCellValue('N/A (Root)'), TextCellValue('Geographical or functional plant zone')]);
-        refSheet.appendRow([TextCellValue('Tier 2'), TextCellValue('Panel Rooms'), TextCellValue('MCC-ROOM-01'), TextCellValue('locationId (Optional)'), TextCellValue('Substation, Switchgear or MCC Room')]);
-        refSheet.appendRow([TextCellValue('Tier 3'), TextCellValue('Panels'), TextCellValue('MCC-01, PCC-01, LDB-01'), TextCellValue('panelRoomId'), TextCellValue('Switchboard, MCC or PCC distribution panel')]);
-        refSheet.appendRow([TextCellValue('Tier 4'), TextCellValue('Feeders'), TextCellValue('INCOMER-1, FDR-01'), TextCellValue('panelId'), TextCellValue('Breaker, module, starter or outgoer feeder')]);
+        refSheet.appendRow([TextCellValue('Tier 2'), TextCellValue('Panel Rooms'), TextCellValue('MCC-ROOM-01'), TextCellValue('locationId'), TextCellValue('Substation, Switchgear or MCC Room')]);
+        refSheet.appendRow([TextCellValue('Tier 3'), TextCellValue('Panels'), TextCellValue('MCC-01, PCC-01, LDB-01'), TextCellValue('locationId, panelRoomId'), TextCellValue('Switchboard, MCC or PCC distribution panel')]);
+        refSheet.appendRow([TextCellValue('Tier 4'), TextCellValue('Feeders'), TextCellValue('INCOMER-1, FDR-01'), TextCellValue('panelId, upstreamFeederId'), TextCellValue('Breaker, module, starter or outgoer feeder')]);
         refSheet.appendRow([TextCellValue('Tier 5'), TextCellValue('Transformers'), TextCellValue('TR-5.5MVA-1'), TextCellValue('primarySourceFeederId, secondaryTargetPanelId, tertiaryTargetPanelId, locationId'), TextCellValue('Power and distribution step-down transformers')]);
         refSheet.appendRow([TextCellValue('Tier 6'), TextCellValue('Master Equipment'), TextCellValue('BF1-SIZER-01, CRANE-01'), TextCellValue('locationId, panelRoomId, panelId, feederId'), TextCellValue('Physical machine tag holding electrical/mechanical assets')]);
       }
 
+      // 10. Hidden _Lookups table + workbook defined names using TABLE STRUCTURED REFERENCES
+      //     (so all formulas dynamically expand/shrink as rows are added or removed!)
+      final List<ExcelDefinedName> definedNames = [];
+      final List<String> hiddenSheets = [];
+      if (needHierarchyLookups) {
+        final lookupSheet = excel['_Lookups'];
+        hiddenSheets.add('_Lookups');
+
+        final headers = ['Locations', 'PanelRooms', 'Panels', 'Feeders', 'EquipmentTypes'];
+        final List<List<String>> colsData = [
+          lookupLocIds.toSet().toList(),
+          lookupPrIds.toSet().toList(),
+          lookupPnlIds.toSet().toList(),
+          lookupFdrIds.toSet().toList(),
+          HierarchyService.equipmentTypes,
+        ];
+
+        prToPanels.forEach((pr, panels) {
+          final colName = 'PR_${ExcelTemplateEnhancer.sanitizeExcelName(pr)}';
+          headers.add(colName);
+          colsData.add(panels.toSet().toList());
+          definedNames.add(ExcelDefinedName(
+            name: colName,
+            refersTo: 'Tbl__Lookups[$colName]',
+          ));
+        });
+
+        pnlToFeeders.forEach((pnl, feeders) {
+          final colName = 'PNL_${ExcelTemplateEnhancer.sanitizeExcelName(pnl)}';
+          headers.add(colName);
+          colsData.add(feeders.toSet().toList());
+          definedNames.add(ExcelDefinedName(
+            name: colName,
+            refersTo: 'Tbl__Lookups[$colName]',
+          ));
+        });
+
+        lookupSheet.appendRow(headers.map((e) => TextCellValue(e)).toList());
+        int maxLen = 0;
+        for (final list in colsData) {
+          if (list.length > maxLen) maxLen = list.length;
+        }
+        for (int r = 0; r < maxLen; r++) {
+          lookupSheet.appendRow(
+            colsData.map((list) => TextCellValue(r < list.length ? list[r] : '')).toList(),
+          );
+        }
+
+        // Register _Lookups as a real Excel Table so structured references work
+        tableConfigs.add(ExcelSheetConfig(
+          sheetName: '_Lookups',
+          headers: headers,
+          dataRowCount: maxLen,
+          uniqueIdColIndex: null,
+          isLookupTable: true,
+        ));
+
+        // In All-in-One mode, point dropdowns directly to the live Data Tables
+        // so adding a new row to Physical Areas / Panel Rooms / Panels / Feeders
+        // IMMEDIATELY appears in downstream dropdowns without touching _Lookups!
+        final isAllInOne = type == 'all';
+        definedNames.addAll([
+          ExcelDefinedName(
+            name: 'Lst_Locations',
+            refersTo: isAllInOne ? 'Tbl_Physical_Areas[id]' : 'Tbl__Lookups[Locations]',
+          ),
+          ExcelDefinedName(
+            name: 'Lst_PanelRooms',
+            refersTo: isAllInOne ? 'Tbl_Panel_Rooms[id]' : 'Tbl__Lookups[PanelRooms]',
+          ),
+          ExcelDefinedName(
+            name: 'Lst_Panels',
+            refersTo: isAllInOne ? 'Tbl_Panels[id]' : 'Tbl__Lookups[Panels]',
+          ),
+          ExcelDefinedName(
+            name: 'Lst_Feeders',
+            refersTo: isAllInOne ? 'Tbl_Feeders[id]' : 'Tbl__Lookups[Feeders]',
+          ),
+          const ExcelDefinedName(
+            name: 'Lst_EquipmentTypes',
+            refersTo: 'Tbl__Lookups[EquipmentTypes]',
+          ),
+        ]);
+      }
+
       final filename = type == 'fault_types' || (widget.collectionId == 'fault_types')
-          ? 'Fault_Types_Template.xlsx'
+          ? (_catalogScope == 'global' ? 'Fault_Types_GLOBAL_Template.xlsx' : 'Fault_Types_${_userPlantId}_${_userUnitId}_Template.xlsx')
           : type == 'odc' || type == 'odc_causes' || (widget.collectionId == 'odc' || widget.collectionId == 'odc_causes')
-              ? 'ODC_Causes_Template.xlsx'
+              ? (_catalogScope == 'global' ? 'ODC_Causes_GLOBAL_Template.xlsx' : 'ODC_Causes_${_userPlantId}_${_userUnitId}_Template.xlsx')
               : type == 'location' || (widget.collectionId == 'locations' && type == 'single')
                   ? 'Physical_Areas_Template.xlsx'
                   : type == 'panel_room' || (widget.collectionId == 'panel_rooms' && type == 'single')
@@ -692,17 +1129,23 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                                       ? 'Master_Equipment_Template.xlsx'
                                       : 'Hierarchy_Master_All_In_One.xlsx';
 
-      final fileBytes = excel.save();
-      if (fileBytes != null) {
-        final savedPath = await downloadFile(fileBytes, filename);
+      final rawBytes = excel.save();
+      if (rawBytes != null) {
+        final enhancedBytes = ExcelTemplateEnhancer.enhance(
+          rawBytes: rawBytes,
+          sheets: tableConfigs,
+          hiddenSheetNames: hiddenSheets,
+          definedNames: definedNames,
+        );
+        final savedPath = await downloadFile(enhancedBytes, filename);
         if (mounted) {
           if (savedPath != null) {
             _showDownloadSuccessDialog(savedPath, filename);
           } else {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Template generated successfully!'), 
-                backgroundColor: AppColors.success, 
+                content: Text('Template generated successfully!'),
+                backgroundColor: AppColors.success,
                 duration: Duration(seconds: 4),
               ),
             );
@@ -1260,10 +1703,20 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
 
         final isCatalog = target == 'fault_types' || target == 'odc' || target == 'odc_causes';
         if (isCatalog) {
-          final resolvedPlant = (data['Plant_ID'] ?? data['plant_id'] ?? data['plantId'] ?? _userPlantId ?? 'GLOBAL').toString().trim().toUpperCase();
-          final resolvedUnit = (data['Unit_ID'] ?? data['unit_id'] ?? data['unitId'] ?? _userUnitId ?? 'ALL').toString().trim().toUpperCase();
-          data['plantId'] = resolvedPlant.isNotEmpty ? resolvedPlant : (_userPlantId ?? 'GLOBAL');
-          data['unitId'] = (resolvedUnit.isNotEmpty && resolvedUnit != 'GLOBAL') ? resolvedUnit : (_userUnitId ?? 'ALL');
+          final rawPlant = (data['Plant_ID'] ?? data['plant_id'] ?? data['plantId'] ?? '').toString().trim().toUpperCase();
+          final rawUnit = (data['Unit_ID'] ?? data['unit_id'] ?? data['unitId'] ?? '').toString().trim().toUpperCase();
+          final defaultGlobal = _catalogScope == 'global';
+          if (rawPlant == 'GLOBAL' || (rawPlant.isEmpty && defaultGlobal)) {
+            data['plantId'] = 'GLOBAL';
+            data['unitId'] = 'GLOBAL';
+          } else {
+            data['plantId'] = rawPlant.isNotEmpty ? rawPlant : (_userPlantId ?? 'GLOBAL');
+            if (rawUnit == 'GLOBAL' || rawUnit == 'ALL') {
+              data['unitId'] = rawUnit;
+            } else {
+              data['unitId'] = rawUnit.isNotEmpty ? rawUnit : (_userUnitId ?? 'ALL');
+            }
+          }
           data['Plant_ID'] = data['plantId'];
           data['Unit_ID'] = data['unitId'];
         } else {
@@ -1298,6 +1751,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
         }
 
         if (target == 'locations') {
+          data.remove('type');
           locList.add(data);
         } else if (target == 'panel_rooms') {
           if (data['locationId'] != null && data['locationId'].toString().isNotEmpty) {
@@ -1606,6 +2060,37 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                           ),
                         ],
                       ),
+                      if (widget.collectionId == 'fault_types' || widget.collectionId == 'odc' || widget.collectionId == 'odc_causes') ...[
+                        const Divider(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text('Catalog Scope:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                            ChoiceChip(
+                              label: Text('Plant/Unit (${_userPlantId ?? '-'}/${_userUnitId ?? '-'})', style: const TextStyle(fontSize: 12)),
+                              selected: _catalogScope == 'plant_unit',
+                              onSelected: (sel) {
+                                if (sel) setState(() => _catalogScope = 'plant_unit');
+                              },
+                            ),
+                            ChoiceChip(
+                              label: const Text('Global (All Plants)', style: TextStyle(fontSize: 12)),
+                              selected: _catalogScope == 'global',
+                              onSelected: (sel) {
+                                if (sel) setState(() => _catalogScope = 'global');
+                              },
+                            ),
+                            if (_catalogScope == 'plant_unit')
+                              FilterChip(
+                                label: const Text('Include Global in Download', style: TextStyle(fontSize: 11)),
+                                selected: _includeGlobalInExport,
+                                onSelected: (sel) => setState(() => _includeGlobalInExport = sel),
+                              ),
+                          ],
+                        ),
+                      ],
                       if (['panels', 'feeders', 'master_equipments'].contains(widget.collectionId) && _locations.isNotEmpty) ...[
                         const Divider(height: 1),
                         Row(

@@ -6,6 +6,7 @@ import '../../../../../core/constants/app_colors.dart';
 import '../../../../../core/services/auth_service.dart';
 import '../../../../../core/services/firestore_service.dart';
 import '../../../../../core/services/excel_service.dart';
+import '../../../../../core/services/excel_template_enhancer.dart';
 import '../../../../../core/widgets/glass_container.dart';
 import '../../../../../core/widgets/animated_gradient_background.dart';
 import '../../../../home/presentation/widgets/custom_app_bar.dart';
@@ -250,13 +251,54 @@ class _ChecklistImportPageState extends State<ChecklistImportPage> {
         }
       }
 
-      final fileBytes = excel.save();
-      if (fileBytes != null) {
-        final savedPath = await downloadFile(fileBytes, '${widget.collectionId}_template.xlsx');
+      final rawBytes = excel.save();
+      if (rawBytes != null) {
+        int? uniqueIdCol;
+        final List<ExcelDropdownRule> dropdowns = [];
+        final List<ExcelConditionalRule> cfRules = [];
+
+        if (widget.collectionId == 'high_mast_towers') {
+          uniqueIdCol = 2; // seqNo
+          cfRules.add(const ExcelConditionalRule(colIndex: 2, type: 'duplicateValues', style: ExcelHighlightStyle.red));
+        } else if (widget.collectionId == 'water_coolers') {
+          uniqueIdCol = 5; // seqNo
+          dropdowns.add(ExcelDropdownRule.inline(colIndex: 1, options: const ['Water Cooler', 'Water Dispenser', 'RO Plant', 'Purifier'], allowCustom: true));
+          cfRules.add(const ExcelConditionalRule(colIndex: 5, type: 'duplicateValues', style: ExcelHighlightStyle.red));
+        } else if (widget.collectionId == 'power_tools' || widget.collectionId == 'portable_tools') {
+          uniqueIdCol = 1; // id/tagId
+          cfRules.add(const ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red));
+        } else if (widget.collectionId == 'rccb_equipments' || widget.collectionId == 'lighting_dbs') {
+          uniqueIdCol = 1; // id
+          dropdowns.add(ExcelDropdownRule.inline(colIndex: 5, options: const ['LDB', 'PDB', 'Welding Box', 'SDB', 'Other'], allowCustom: true));
+          dropdowns.add(ExcelDropdownRule.inline(colIndex: 6, options: const ['30mA', '100mA', '300mA', '10mA'], allowCustom: true));
+          cfRules.add(const ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red));
+          cfRules.add(const ExcelConditionalRule(colIndex: 6, type: 'equal', matchValue: '30mA', style: ExcelHighlightStyle.green));
+          cfRules.add(const ExcelConditionalRule(colIndex: 6, type: 'equal', matchValue: '300mA', style: ExcelHighlightStyle.amber));
+        } else if (widget.collectionId == 'lux_locations') {
+          uniqueIdCol = 1; // id
+          dropdowns.add(ExcelDropdownRule.inline(colIndex: 13, options: const ['North-Up', 'South-Up', 'East-Up', 'West-Up'], allowCustom: true));
+          cfRules.add(const ExcelConditionalRule(colIndex: 1, type: 'duplicateValues', style: ExcelHighlightStyle.red));
+        }
+
+        final enhancedBytes = ExcelTemplateEnhancer.enhance(
+          rawBytes: rawBytes,
+          sheets: [
+            ExcelSheetConfig(
+              sheetName: 'Template',
+              headers: cols,
+              dataRowCount: querySnapshot.docs.length,
+              uniqueIdColIndex: uniqueIdCol,
+              dropdowns: dropdowns,
+              conditionalRules: cfRules,
+            ),
+          ],
+        );
+
+        final savedPath = await downloadFile(enhancedBytes, '${widget.collectionId}_template.xlsx');
         if (mounted) {
           final message = savedPath != null
-              ? 'Saved template to: $savedPath'
-              : 'Template generated successfully!';
+              ? 'Saved template (${querySnapshot.docs.length} existing rows) to: $savedPath'
+              : 'Template generated (${querySnapshot.docs.length} existing rows)!';
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(message), backgroundColor: AppColors.success, duration: const Duration(seconds: 5)),
           );

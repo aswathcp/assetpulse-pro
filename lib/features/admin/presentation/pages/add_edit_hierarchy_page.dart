@@ -517,16 +517,18 @@ class _AddEditHierarchyItemPageState extends State<AddEditHierarchyItemPage> {
                           .slideY(begin: 0.03, end: 0, curve: Curves.easeOutQuad),
                       const SizedBox(height: 16),
 
-                      // Collection-specific Configuration Card
-                      _buildCard(
-                        title: 'Configuration & Details',
-                        icon: Icons.tune,
-                        children: _buildCollectionSpecificFields(),
-                      )
-                          .animate()
-                          .fadeIn(duration: 400.ms, delay: 100.ms)
-                          .slideY(begin: 0.03, end: 0, curve: Curves.easeOutQuad),
-                      const SizedBox(height: 16),
+                      // Collection-specific Configuration Card (hidden for Physical Areas since type field was removed)
+                      if (widget.collection != 'locations') ...[
+                        _buildCard(
+                          title: 'Configuration & Details',
+                          icon: Icons.tune,
+                          children: _buildCollectionSpecificFields(),
+                        )
+                            .animate()
+                            .fadeIn(duration: 400.ms, delay: 100.ms)
+                            .slideY(begin: 0.03, end: 0, curve: Curves.easeOutQuad),
+                        const SizedBox(height: 16),
+                      ],
 
                       // Description / Notes Card (Only for hierarchy, hidden for simple Fault Types / ODC)
                       if (widget.collection != 'fault_types' && widget.collection != 'odc' && widget.collection != 'odc_causes') ...[

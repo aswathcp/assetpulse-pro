@@ -5,6 +5,18 @@ All notable changes to **AssetPulse Pro** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.3] - 2026-12-29
+
+### Added
+- **Excel Template Enhancer (`ExcelTemplateEnhancer`)**: All downloaded Excel templates (Master Hierarchy, Assets, Fault Types, ODC Causes, and Checklist imports) now include real Excel Tables (`ListObject` with AutoFilter & striped style), frozen header rows, auto-sized column widths, conditional formatting, and dropdown data validations.
+- **Dynamic Table-Name Formulas & Duplicate ID Blocking**: Replaced hardcoded row/cell lookup ranges with dynamic structured Table references (`Tbl_Physical_Areas[id]`, `Tbl_Panel_Rooms[id]`, `Tbl_Panels[id]`, `Tbl_Feeders[id]`, `Tbl__Lookups[...]`), cascading `INDIRECT(...)` dropdowns for `Master Equipment`, and STOP-level duplicate-ID validation (`COUNTIF(Col_<Table>_ID, A2)=1`) across all import sheets.
+- **Asset Template Pre-Fill**: Asset Master and individual Asset templates now pre-fill existing Firestore `assets` for the selected Plant/Unit alongside a live `parentEquipment` dropdown.
+- **Global vs. Plant/Unit Scope for Fault Types & ODC**: Added scope toggle chips (`Plant/Unit` vs. `Global (All Plants)`) plus `Include Global in Download`, removed the 100-row export cap, and fixed `Unit_ID = GLOBAL` handling on import.
+
+### Fixed
+- **Physical Areas (`locations`) `type` Cleanup**: Removed leftover `type` field from `LocationModel`, the `locations` Excel template, `admin_database_page.dart` subtitles, `power_flow_service.dart`, and `add_gen_work_log_page.dart`; hid the empty "Configuration & Details" card on the Add/Edit Physical Areas form.
+- **Blank `Sheet1` Bug**: Fixed empty `Sheet1` remaining in `Hierarchy_Master_All_In_One.xlsx`.
+
 ## [2.7.2] - 2026-12-28
 
 ### Fixed
