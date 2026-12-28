@@ -255,7 +255,7 @@ class _LogFaultPageState extends State<LogFaultPage> with AutomaticKeepAliveClie
                   logs = logs.where((l) {
                     if (_filters.status == 'pending' && l.status != FaultStatus.pending) return false;
                     if (_filters.status == 'closed' && l.status != FaultStatus.closed) return false;
-                    if (!_filters.matchesDate(l.reportedAt)) return false;
+                    if (!_filters.matchesDate(l.effectiveShiftDate)) return false;
                     if (_filters.shift != null && l.shift.name.toLowerCase() != _filters.shift) return false;
                     if (_filters.priority != null && l.priority.name.toLowerCase() != _filters.priority) return false;
                     if (_filters.category != null && l.category.name.toUpperCase() != _filters.category) return false;
@@ -267,6 +267,7 @@ class _LogFaultPageState extends State<LogFaultPage> with AutomaticKeepAliveClie
                     if (_filters.odcStatus == 'open' && (!l.isOdcApplicable || l.isOdcClosed)) return false;
                     if (_filters.odcStatus == 'closed' && (!l.isOdcApplicable || !l.isOdcClosed)) return false;
                     if (_filters.odcObject != null && l.odcObject != _filters.odcObject) return false;
+                    if (_filters.pendingReason != null && l.pendingReason.name != _filters.pendingReason) return false;
                     return true;
                   }).toList();
                 }
@@ -288,13 +289,16 @@ class _LogFaultPageState extends State<LogFaultPage> with AutomaticKeepAliveClie
                 }
 
                 return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-                  itemCount: logs.length,
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 80),
+                  itemCount: logs.length + 1,
                   itemBuilder: (context, index) {
-                    final log = logs[index];
+                    if (index == 0) {
+                      return _buildAnalyticsSummaryCard(context, logs);
+                    }
+                    final log = logs[index - 1];
                     return _buildLogCard(context, log)
                         .animate()
-                        .fadeIn(duration: 220.ms, delay: (index < 6 ? index * 35 : 0).ms)
+                        .fadeIn(duration: 220.ms, delay: (index < 7 ? (index - 1) * 35 : 0).ms)
                         .slideY(begin: 0.04, end: 0, duration: 220.ms);
                   },
                 );
@@ -389,6 +393,128 @@ class _LogFaultPageState extends State<LogFaultPage> with AutomaticKeepAliveClie
 
 
 
+  Widget _buildAnalyticsSummaryCard(BuildContext context, List<FaultLogModel> logs) {
+    final openLogs = logs.where((l) => l.status == FaultStatus.pending).toList();
+    final closedLogs = logs.where((l) => l.status == FaultStatus.closed).toList();
+
+    final downtimeValues = logs
+        .map((l) => l.effectiveDowntimeMinutes)
+        .whereType<int>()
+        .where((m) => m > 0)
+        .toList();
+    final totalDowntime = downtimeValues.fold<int>(0, (a, b) => a + b);
+
+    final closedDowntimes = closedLogs
+        .map((l) => l.effectiveDowntimeMinutes)
+        .whereType<int>()
+        .where((m) => m > 0)
+        .toList();
+    final avgMttr = closedDowntimes.isEmpty
+        ? 0
+        : (closedDowntimes.fold<int>(0, (a, b) => a + b) / closedDowntimes.length).round();
+
+    final delayCounts = <PendingReason, int>{};
+    for (final l in openLogs) {
+      if (l.pendingReason != PendingReason.none) {
+        delayCounts[l.pendingReason] = (delayCounts[l.pendingReason] ?? 0) + 1;
+      }
+    }
+
+    final eqCounts = <String, int>{};
+    for (final l in logs) {
+      final key = (l.equipmentName != null && l.equipmentName!.trim().isNotEmpty)
+          ? l.equipmentName!.trim()
+          : l.masterEquipmentId;
+      if (key.isNotEmpty) eqCounts[key] = (eqCounts[key] ?? 0) + 1;
+    }
+    String? badActor;
+    int badActorCount = 0;
+    eqCounts.forEach((k, v) {
+      if (v > badActorCount) {
+        badActor = k;
+        badActorCount = v;
+      }
+    });
+
+    final dtLabel = totalDowntime >= 60
+        ? '${(totalDowntime / 60).toStringAsFixed(1)}h'
+        : '${totalDowntime}m';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: GlassContainer(
+        width: double.infinity,
+        height: null,
+        borderRadius: 14,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _miniStat('Total', '${logs.length}', Colors.cyanAccent),
+                  _miniStat('Open', '${openLogs.length}', Colors.amberAccent),
+                  _miniStat('Downtime', dtLabel, Colors.redAccent),
+                  _miniStat('Avg MTTR', avgMttr > 0 ? '${avgMttr}m' : '—', Colors.greenAccent),
+                ],
+              ),
+              if (badActor != null && badActorCount > 1) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.trending_up_rounded, size: 13, color: Colors.orangeAccent),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        'Top Bad Actor: $badActor ($badActorCount faults)',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.orangeAccent),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (delayCounts.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: delayCounts.entries.map((e) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.orangeAccent.withValues(alpha: 0.3)),
+                      ),
+                      child: Text(
+                        '${e.key.label}: ${e.value}',
+                        style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.orangeAccent),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniStat(String label, String value, Color color) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+          const SizedBox(height: 1),
+          Text(label, style: const TextStyle(fontSize: 9.5, color: Colors.grey)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLogCard(BuildContext context, FaultLogModel log) {
     final Color statusColor = log.status == FaultStatus.pending ? Colors.amber : AppColors.success;
 
@@ -434,6 +560,31 @@ class _LogFaultPageState extends State<LogFaultPage> with AutomaticKeepAliveClie
                               log.category.name.toUpperCase(),
                               style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold, fontSize: 11),
                             ),
+                            if (log.shiftDate != null && log.shiftDate!.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.cyan.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  log.shiftDate!,
+                                  style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.w600, fontSize: 10),
+                                ),
+                              ),
+                            if (log.status == FaultStatus.pending && log.pendingReason != PendingReason.none)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.orange.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: Colors.orangeAccent.withValues(alpha: 0.4)),
+                                ),
+                                child: Text(
+                                  log.pendingReason.label,
+                                  style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 9.5),
+                                ),
+                              ),
                             if (log.plantId != null || log.unitId != null)
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

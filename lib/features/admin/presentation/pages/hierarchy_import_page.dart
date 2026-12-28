@@ -119,7 +119,12 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
     _updateUnitList();
 
     if (!_isUnitLocked) {
-      _userUnitId = widget.unitId ?? cleanUnit ?? (_units.isNotEmpty ? _units.first : null);
+      final candidate = widget.unitId ?? cleanUnit;
+      _userUnitId = (candidate != null && _units.contains(candidate))
+          ? candidate
+          : (_units.isNotEmpty ? _units.first : null);
+    } else if (_userUnitId == null || !_units.contains(_userUnitId)) {
+      _userUnitId = _units.isNotEmpty ? _units.first : _userUnitId;
     }
 
     if (mounted) {
@@ -458,6 +463,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             final rawId = HierarchyService.stripPrefix(doc.id, _userPlantId!, _userUnitId!);
             final rawLocId = data['locationId'] != null ? HierarchyService.stripPrefix(data['locationId'].toString(), _userPlantId!, _userUnitId!) : '';
             final rawFdrId = data['primarySourceFeederId'] != null ? HierarchyService.stripPrefix(data['primarySourceFeederId'].toString(), _userPlantId!, _userUnitId!) : '';
+            final rawSecPnlId = data['secondaryTargetPanelId'] != null ? HierarchyService.stripPrefix(data['secondaryTargetPanelId'].toString(), _userPlantId!, _userUnitId!) : '';
+            final rawTertPnlId = data['tertiaryTargetPanelId'] != null ? HierarchyService.stripPrefix(data['tertiaryTargetPanelId'].toString(), _userPlantId!, _userUnitId!) : '';
             trSheet.appendRow([
               TextCellValue(rawId),
               TextCellValue(data['name']?.toString() ?? ''),
@@ -467,6 +474,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
               TextCellValue(data['secondaryVoltage']?.toString() ?? '415V'),
               TextCellValue(data['tertiaryVoltage']?.toString() ?? ''),
               TextCellValue(rawFdrId),
+              TextCellValue(rawSecPnlId),
+              TextCellValue(rawTertPnlId),
               TextCellValue(rawLocId),
             ]);
           }
@@ -480,6 +489,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             TextCellValue('3.3kV'),
             TextCellValue('415V'),
             TextCellValue('HTPCC-OG-TR-55-1'),
+            TextCellValue('3.3KV-PCC-1'),
+            TextCellValue('415V-LT-PCC1'),
             TextCellValue('SUBSTATION-YARD'),
           ]);
         }
@@ -659,7 +670,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
         refSheet.appendRow([TextCellValue('Tier 2'), TextCellValue('Panel Rooms'), TextCellValue('MCC-ROOM-01'), TextCellValue('locationId (Optional)'), TextCellValue('Substation, Switchgear or MCC Room')]);
         refSheet.appendRow([TextCellValue('Tier 3'), TextCellValue('Panels'), TextCellValue('MCC-01, PCC-01, LDB-01'), TextCellValue('panelRoomId'), TextCellValue('Switchboard, MCC or PCC distribution panel')]);
         refSheet.appendRow([TextCellValue('Tier 4'), TextCellValue('Feeders'), TextCellValue('INCOMER-1, FDR-01'), TextCellValue('panelId'), TextCellValue('Breaker, module, starter or outgoer feeder')]);
-        refSheet.appendRow([TextCellValue('Tier 5'), TextCellValue('Master Equipment'), TextCellValue('BF1-SIZER-01, CRANE-01'), TextCellValue('locationId, panelRoomId, panelId, feederId'), TextCellValue('Physical machine tag holding electrical/mechanical assets')]);
+        refSheet.appendRow([TextCellValue('Tier 5'), TextCellValue('Transformers'), TextCellValue('TR-5.5MVA-1'), TextCellValue('primarySourceFeederId, secondaryTargetPanelId, tertiaryTargetPanelId, locationId'), TextCellValue('Power and distribution step-down transformers')]);
+        refSheet.appendRow([TextCellValue('Tier 6'), TextCellValue('Master Equipment'), TextCellValue('BF1-SIZER-01, CRANE-01'), TextCellValue('locationId, panelRoomId, panelId, feederId'), TextCellValue('Physical machine tag holding electrical/mechanical assets')]);
       }
 
       final filename = type == 'fault_types' || (widget.collectionId == 'fault_types')
@@ -674,9 +686,11 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                           ? 'Panels_MCC_Template.xlsx'
                           : type == 'feeder' || (widget.collectionId == 'feeders' && type == 'single')
                               ? 'Feeders_Template.xlsx'
-                              : type == 'master_equipment' || (widget.collectionId == 'master_equipments' && type == 'single')
-                                  ? 'Master_Equipment_Template.xlsx'
-                                  : 'Hierarchy_Master_All_In_One.xlsx';
+                              : type == 'transformer' || (widget.collectionId == 'transformers' && type == 'single')
+                                  ? 'Transformers_Template.xlsx'
+                                  : type == 'master_equipment' || (widget.collectionId == 'master_equipments' && type == 'single')
+                                      ? 'Master_Equipment_Template.xlsx'
+                                      : 'Hierarchy_Master_All_In_One.xlsx';
 
       final fileBytes = excel.save();
       if (fileBytes != null) {
@@ -959,6 +973,13 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
       knownFdrIds.add(HierarchyService.stripPrefix(d.id, _userPlantId!, _userUnitId!).toUpperCase());
     }
 
+    final trs = await FirebaseFirestore.instance.collection('transformers').where('plantId', isEqualTo: _userPlantId).where('unitId', isEqualTo: _userUnitId).get();
+    final Set<String> knownTrIds = {};
+    for (var d in trs.docs) {
+      knownTrIds.add(d.id.toUpperCase());
+      knownTrIds.add(HierarchyService.stripPrefix(d.id, _userPlantId!, _userUnitId!).toUpperCase());
+    }
+
     final eqs = await FirebaseFirestore.instance.collection('master_equipments').where('plantId', isEqualTo: _userPlantId).where('unitId', isEqualTo: _userUnitId).get();
     final Set<String> knownEqIds = {};
     for (var d in eqs.docs) {
@@ -1108,6 +1129,9 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             knownFdrIds.add(upperFull);
             knownFdrIds.add(upperRaw);
           } else if (coll == 'transformers') {
+            if (knownTrIds.contains(upperFull) || knownTrIds.contains(upperRaw)) {
+              status = 'Warning: Transformer "$rawId" exists. Will update.';
+            }
             final locId = row['locationId']?.toString().trim() ?? '';
             if (locId.isNotEmpty) {
               final fullLoc = HierarchyService.prefixId(locId, _userPlantId!, _userUnitId!).toUpperCase();
@@ -1115,6 +1139,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                 status = 'Info: Location "$locId" assigned.';
               }
             }
+            knownTrIds.add(upperFull);
+            knownTrIds.add(upperRaw);
           } else if (coll == 'master_equipments') {
             if (knownEqIds.contains(upperFull) || knownEqIds.contains(upperRaw)) {
               status = 'Warning: Machine "$rawId" exists. Will update.';
@@ -1129,14 +1155,16 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
             knownEqIds.add(upperFull);
             knownEqIds.add(upperRaw);
           } else if (coll == 'fault_types') {
-            if (knownFtIds.contains(upperRaw)) {
+            if (knownFtIds.contains(upperFull) || knownFtIds.contains(upperRaw)) {
               status = 'Warning: Fault Type "$rawId" exists. Will update.';
             }
+            knownFtIds.add(upperFull);
             knownFtIds.add(upperRaw);
           } else if (coll == 'odc' || coll == 'odc_causes') {
-            if (knownOdcIds.contains(upperRaw)) {
+            if (knownOdcIds.contains(upperFull) || knownOdcIds.contains(upperRaw)) {
               status = 'Warning: ODC Cause "$rawId" exists. Will update.';
             }
+            knownOdcIds.add(upperFull);
             knownOdcIds.add(upperRaw);
           }
         }
@@ -1231,12 +1259,20 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
         data.remove('_sheetName');
 
         final isCatalog = target == 'fault_types' || target == 'odc' || target == 'odc_causes';
-        final resolvedPlant = (data['Plant_ID'] ?? data['plant_id'] ?? data['plantId'] ?? _userPlantId ?? 'GLOBAL').toString().trim().toUpperCase();
-        final resolvedUnit = (data['Unit_ID'] ?? data['unit_id'] ?? data['unitId'] ?? _userUnitId ?? 'ALL').toString().trim().toUpperCase();
-        data['plantId'] = resolvedPlant.isNotEmpty ? resolvedPlant : (_userPlantId ?? 'GLOBAL');
-        data['unitId'] = (resolvedUnit.isNotEmpty && resolvedUnit != 'GLOBAL') ? resolvedUnit : (_userUnitId ?? 'ALL');
-        data['Plant_ID'] = data['plantId'];
-        data['Unit_ID'] = data['unitId'];
+        if (isCatalog) {
+          final resolvedPlant = (data['Plant_ID'] ?? data['plant_id'] ?? data['plantId'] ?? _userPlantId ?? 'GLOBAL').toString().trim().toUpperCase();
+          final resolvedUnit = (data['Unit_ID'] ?? data['unit_id'] ?? data['unitId'] ?? _userUnitId ?? 'ALL').toString().trim().toUpperCase();
+          data['plantId'] = resolvedPlant.isNotEmpty ? resolvedPlant : (_userPlantId ?? 'GLOBAL');
+          data['unitId'] = (resolvedUnit.isNotEmpty && resolvedUnit != 'GLOBAL') ? resolvedUnit : (_userUnitId ?? 'ALL');
+          data['Plant_ID'] = data['plantId'];
+          data['Unit_ID'] = data['unitId'];
+        } else {
+          // Always bind hierarchy records strictly to the selected Plant & Unit scope
+          data['plantId'] = _userPlantId!;
+          data['unitId'] = _userUnitId!;
+          data.remove('Plant_ID');
+          data.remove('Unit_ID');
+        }
 
         final rawId = (data['id'] ?? 
                        data['ODC_ID'] ?? 
@@ -1249,10 +1285,13 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                        
         if (rawId.isNotEmpty) {
           if (isCatalog) {
-            // Apply PLANT-UNIT prefix to catalog IDs to prevent duplicate collisions across units and plants
             final p = data['plantId']!.toString().trim().toUpperCase();
             final u = data['unitId']!.toString().trim().toUpperCase();
-            data['id'] = HierarchyService.prefixId(rawId, p, u);
+            if (p == 'GLOBAL' || u == 'ALL' || u == 'GLOBAL') {
+              data['id'] = rawId.toUpperCase();
+            } else {
+              data['id'] = HierarchyService.prefixId(rawId, p, u);
+            }
           } else {
             data['id'] = HierarchyService.prefixId(rawId, _userPlantId!, _userUnitId!);
           }
@@ -1345,7 +1384,8 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
           }
           meList.add(data);
         } else if (target == 'fault_types') {
-          final code = (data['Fault_Code'] ?? data['fault_code'] ?? data['faultCode'] ?? data['id'] ?? rawId).toString().trim();
+          final code = (data['Fault_Code'] ?? data['fault_code'] ?? data['faultCode'] ?? rawId).toString().trim();
+          final docId = (data['id'] ?? code).toString().trim();
           final name = (data['Fault_Name'] ?? data['fault_name'] ?? data['faultName'] ?? data['name'] ?? '').toString().trim();
           final discipline = (data['Discipline'] ?? data['discipline'] ?? data['category'] ?? 'Electrical').toString().trim();
           final targetEq = (data['Target_Equipment'] ?? data['target_equipment'] ?? data['targetEquipment'] ?? data['equipmentType'] ?? '').toString().trim();
@@ -1354,7 +1394,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
           final checks = (data['Diagnostic_Checks'] ?? data['diagnostic_checks'] ?? data['diagnosticChecks'] ?? '').toString().trim();
           final action = (data['Corrective_Action'] ?? data['corrective_action'] ?? data['correctiveAction'] ?? '').toString().trim();
 
-          data['id'] = code;
+          data['id'] = docId;
           data['faultCode'] = code;
           data['Fault_Code'] = code;
           data['name'] = name;
@@ -1520,6 +1560,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String>(
+                              key: ValueKey('plant_${_userPlantId ?? ''}'),
                               initialValue: _plants.contains(_userPlantId) ? _userPlantId : (_plants.isNotEmpty ? _plants.first : null),
                               isExpanded: true,
                               decoration: const InputDecoration(labelText: 'Select Plant', border: InputBorder.none),
@@ -1543,6 +1584,7 @@ class _HierarchyImportPageState extends State<HierarchyImportPage> {
                           const SizedBox(width: 16),
                           Expanded(
                             child: DropdownButtonFormField<String>(
+                              key: ValueKey('unit_${_userPlantId ?? ''}_${_userUnitId ?? ''}'),
                               initialValue: _units.contains(_userUnitId) ? _userUnitId : (_units.isNotEmpty ? _units.first : null),
                               isExpanded: true,
                               decoration: const InputDecoration(labelText: 'Select Unit', border: InputBorder.none),

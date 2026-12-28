@@ -10,27 +10,25 @@ import 'package:asset_pulse_pro/core/services/hierarchy_service.dart';
 import 'package:asset_pulse_pro/core/constants/app_roles.dart';
 import 'package:asset_pulse_pro/core/widgets/pulse_loading.dart';
 import 'package:asset_pulse_pro/core/utils/permission_helper.dart';
+import 'package:asset_pulse_pro/features/assets/data/models/fault_log_model.dart';
 import 'geofenced_checklist_wrapper.dart';
 import 'checklists/dynamic_checklist_form.dart';
 import 'shift_checklist_management_page.dart';
 
-/// Determines which shift a given time belongs to.
+/// Determines which shift a given time belongs to using global shift timings.
 /// AS: 07:00–15:00, BS: 15:00–23:00, CS: 23:00–07:00
 String getShiftForTime(DateTime time) {
-  final hr = time.hour;
-  if (hr >= 7 && hr < 15) return 'AS';
-  if (hr >= 15 && hr < 23) return 'BS';
-  return 'CS';
+  return WorkShiftHelper.resolveCurrentShift(time).name.toUpperCase();
 }
 
 String shiftLabel(String shift) {
   switch (shift) {
     case 'AS':
-      return 'A-Shift (07:00–15:00)';
+      return WorkShiftHelper.shiftLabel(WorkShift.as);
     case 'BS':
-      return 'B-Shift (15:00–23:00)';
+      return WorkShiftHelper.shiftLabel(WorkShift.bs);
     case 'CS':
-      return 'C-Shift (23:00–07:00)';
+      return WorkShiftHelper.shiftLabel(WorkShift.cs);
     default:
       return shift;
   }
@@ -165,8 +163,18 @@ class _ShiftChecklistsPageState extends State<ShiftChecklistsPage> {
         .where('unitId', isEqualTo: _selectedUnitId);
 
     final checklistSnap = await q.get();
-    _checklists =
-        checklistSnap.docs.map((d) => d.data() as Map<String, dynamic>).toList();
+    _checklists = checklistSnap.docs
+        .map((d) => d.data() as Map<String, dynamic>)
+        .toList()
+      ..sort((a, b) {
+        final ao = (a['sortOrder'] as num?)?.toInt() ?? 9999;
+        final bo = (b['sortOrder'] as num?)?.toInt() ?? 9999;
+        if (ao != bo) return ao.compareTo(bo);
+        return (a['name'] ?? '')
+            .toString()
+            .toLowerCase()
+            .compareTo((b['name'] ?? '').toString().toLowerCase());
+      });
 
     // Load today's submissions for all checklists
     final now = DateTime.now();

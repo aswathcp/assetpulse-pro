@@ -8,12 +8,17 @@ Built with Flutter & Firebase for heavy industrial plants, steel mills, and auto
 
 ## Key Features
 
-- **Asset & Hierarchy Management**: Multi-plant/unit hierarchy, Master Equipment & Sub-Asset tracking, QR/NFC in-situ scanning, and Excel bulk import.
-- **AI-Assisted Fault & Shift Logs**: Automatic Gemini free-model discovery, natural-language shift log classification, auto-assignment of dropdown fields, and multi-engineer/workmen tracking.
+- **Asset & Hierarchy Management**: Multi-plant/unit hierarchy (`locations` → `panels` → `feeders` → `master_equipments` → `assets`), QR/NFC in-situ scanning, and Excel bulk import with starter workbooks in `Excel Import Sample/`.
+- **AI-Assisted Fault & Shift Logs (Schema v2 + Multi-Provider BYOK)**: Supports user-provided keys for **Groq, NVIDIA NIM, OpenRouter, Gemini, Mistral, OpenAI, DeepSeek, Together, and Custom endpoints** (zero hardcoded keys in app code), natural-language shift log extraction, `shiftDate` / `occurredAt` / `restoredAt`, separate `waitingPermit` & `waitingShutdown` pending reasons, multi-engineer/workmen selection, and live Reliability & Delay Analytics.
+- **Advanced Shift Checklists (v2)**:
+  - **Global Shift Timings**: A-Shift (`07:00–15:00`), B-Shift (`15:00–23:00`), C-Shift (`23:00–07:00`) with midnight-rollover date logic.
+  - **Plant Personnel Directory (`plant_personnel`)**: Reusable non-registered staff database (SS, Electrical Engineer, Electrician, Control Room Engineer, Mechanical Engineer, Instrumentation Technician).
+  - **Full Manual Builder + JSON Backup**: Create, order (`sortOrder`), geofence, export, and import complete checklists (`Checklist Import Sample/`) with `Numeric`, `Toggle`, `Stepper`, `Personnel`, and `Text` fields, `Warn/Crit` limits, amber/red toggle alerts, multi-condition `AND` rules (`showWhenAll`), and a Space Heater `V / Z` auto-limit calculator.
+  - **Smart Field Intelligence**: Last-shift auto-prefill, compact **5-shift mini sparkline & variance**, live Diesel Stock `L / %` bar with max-capacity validation and server persistence, read-only **EV Daily Consumption** auto-calc with missing-day averaging, and **`SET HIGH IDLE`** alerts on CAT DG readiness.
 - **Advanced Filtering & Search**: Filter Fault Logs and General Work Logs by Date Range, Shift, Status, Priority, Category, Engineer, Workmen, **Master Equipment**, **Sub-Asset / Component**, **ODC Root-Cause Status & Object**, and **Pending Follow-Up**.
+- **Reports & Exports Hub**: Dedicated **Reports** page in Operations for downloading PDF and Excel reports with direct Open / Share / Close actions.
 - **Over-the-Air (OTA) GitHub Auto-Update System**: Automatically checks GitHub Releases (`aswathcp/assetpulse-pro`) on startup, prompts users with release notes, downloads the matching platform binary with live progress, and triggers the OS installer.
 - **Role-Based Access Control (RBAC)**: Multi-tier roles, approval workflow, biometric app lock, and admin release version gating via Firestore.
-- **PDF & WhatsApp Reporting**: Instant shift handover formatting and printable maintenance reports.
 
 ---
 

@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/ai_fault_log_service.dart';
+import '../../../../core/services/ai_provider_service.dart';
 import '../../../../core/widgets/gemini_settings_dialog.dart';
 import '../../../../core/widgets/glass_container.dart';
 import '../../../../core/widgets/animated_gradient_background.dart';
@@ -57,6 +58,7 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
   bool _showAiCard = true;
   bool _isAiParsing = false;
   bool _hasGeminiApiKey = false;
+  String _aiProviderBadge = 'OFFLINE SMART NLP';
   final _aiPromptController = TextEditingController();
   ParsedFaultLogDraft? _lastAiDraft;
   String? _aiFeedbackMessage;
@@ -65,7 +67,11 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
   FaultCategory _selectedCategory = FaultCategory.electrical;
   FaultPriority _selectedPriority = FaultPriority.medium;
   FaultStatus _selectedStatus = FaultStatus.pending;
+  PendingReason _selectedPendingReason = PendingReason.none;
   WorkShift _selectedShift = WorkShift.as;
+  DateTime _selectedShiftDate = DateTime.now();
+  DateTime? _occurredAt;
+  DateTime? _restoredAt;
 
   final _causeController = TextEditingController();
   final _odcController = TextEditingController();
@@ -132,6 +138,8 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
     _selectedAssetId = (widget.assetId != null && widget.assetId!.isNotEmpty) ? widget.assetId : null;
     _activePlant = widget.plantId;
     _activeUnit = widget.unitId;
+    _selectedShift = WorkShiftHelper.resolveCurrentShift();
+    _selectedShiftDate = WorkShiftHelper.resolveShiftDate();
     _loadAllInitialData();
   }
 
@@ -167,10 +175,13 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
   }
 
   Future<void> _checkApiKey() async {
-    final key = await AiFaultLogService().getApiKey();
+    final providerService = AiProviderService();
+    final provider = await providerService.getSelectedProvider();
+    final configured = await providerService.hasConfiguredAi();
     if (mounted) {
       setState(() {
-        _hasGeminiApiKey = key != null && key.trim().isNotEmpty;
+        _hasGeminiApiKey = configured;
+        _aiProviderBadge = configured ? '${provider.name.toUpperCase()} CLOUD AI' : 'OFFLINE SMART NLP';
       });
     }
   }
@@ -451,18 +462,20 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.auto_awesome, color: Colors.amberAccent, size: 20),
+                const Icon(Icons.check_circle_outline, color: Colors.white, size: 19),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     draft.usedModel != null
-                        ? 'Gemini (${draft.usedModel}) Auto-Filled & Classified fields!'
+                        ? 'AI (${draft.usedModel}) Auto-Filled & Classified fields!'
                         : 'Offline Smart NLP Engine Auto-Filled fields!',
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w500),
                   ),
                 ),
               ],
             ),
-            backgroundColor: const Color(0xFF1E1B4B),
+            backgroundColor: Colors.green.shade800,
+            behavior: SnackBarBehavior.fixed,
             duration: const Duration(seconds: 3),
           ),
         );
@@ -531,14 +544,31 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
           ? _selectedOdcCauses.join(', ')
           : _selectedOdcCause;
 
+      final shiftDateStr = WorkShiftHelper.formatShiftDate(_selectedShiftDate);
+      final currentUser = FirebaseAuth.instance.currentUser;
+      final reportedByName = currentUser?.displayName?.trim().isNotEmpty == true
+          ? currentUser!.displayName!.trim()
+          : (currentUser?.email?.split('@').first ?? 'Engineer');
+
       final log = FaultLogModel(
         id: logUniqueId,
         masterEquipmentId: _selectedEquipmentId!,
+        equipmentName: matchedEq?.name,
+        equipmentType: matchedEq?.type,
+        locationId: matchedEq?.locationId,
+        panelRoomId: matchedEq?.panelRoomId,
+        panelId: matchedEq?.panelId,
+        feederId: matchedEq?.feederId,
         assetId: _selectedAssetId ?? widget.assetId,
         plantId: effectivePlant,
         unitId: effectiveUnit,
         reportedByUserId: userId,
+        reportedByName: reportedByName,
         reportedAt: DateTime.now(),
+        shiftDate: shiftDateStr,
+        yearMonth: WorkShiftHelper.formatYearMonth(_selectedShiftDate),
+        occurredAt: _occurredAt,
+        restoredAt: _restoredAt,
         category: _selectedCategory,
         priority: _selectedPriority,
         faultTypeId: _selectedFaultTypeId,
@@ -558,8 +588,11 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
         odcCauses: _isOdcApplicable ? _selectedOdcCauses : [],
         actionTaken: _actionController.text.trim(),
         status: _selectedStatus,
+        pendingReason: _selectedStatus == FaultStatus.pending ? _selectedPendingReason : PendingReason.none,
         shift: _selectedShift,
+        assignedEngineerIds: List<String>.from(_selectedEngineerIds),
         assignedEngineers: List<String>.from(_selectedEngineerNames),
+        assignedTechnicianIds: List<String>.from(_selectedOtherPersonnelIds),
         assignedTechnicians: List<String>.from(_selectedOtherPersonnelNames),
         isOdcApplicable: _isOdcApplicable,
         isOdcClosed: _isOdcClosed,
@@ -569,25 +602,39 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
       await FirestoreService().saveFaultLog(log);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.pop(context, true);
+        messenger.showSnackBar(
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.check_circle, color: Colors.greenAccent),
+                const Icon(Icons.check_circle_outline, color: Colors.white, size: 19),
                 const SizedBox(width: 8),
-                Expanded(child: Text('Fault Log Saved! (ID: $logUniqueId Scope: $effectivePlant-$effectiveUnit)')),
+                Expanded(
+                  child: Text(
+                    'Fault log saved! ($effectivePlant/$effectiveUnit • $logUniqueId)',
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w500),
+                  ),
+                ),
               ],
             ),
-            backgroundColor: const Color(0xFF064E3B),
-            duration: const Duration(seconds: 4),
+            backgroundColor: Colors.green.shade800,
+            behavior: SnackBarBehavior.fixed,
+            duration: const Duration(seconds: 3),
           ),
         );
-        Navigator.pop(context);
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving fault log: $e'), backgroundColor: Theme.of(context).colorScheme.error),
+          SnackBar(
+            content: Text(
+              'Error saving fault log: $e',
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            ),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.fixed,
+          ),
         );
       }
     } finally {
@@ -846,7 +893,7 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                                   ),
                                   const SizedBox(width: 3),
                                   Text(
-                                    _hasGeminiApiKey ? 'GEMINI CLOUD AI' : 'OFFLINE SMART NLP',
+                                    _aiProviderBadge,
                                     style: TextStyle(
                                       fontSize: 8,
                                       fontWeight: FontWeight.bold,
@@ -1247,6 +1294,55 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
 
             const SizedBox(height: 14),
 
+            // Shift Date Picker (auto-selected from clock, editable for after-shift logging)
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _selectedShiftDate,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 1)),
+                );
+                if (picked != null && mounted) {
+                  setState(() => _selectedShiftDate = picked);
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.calendar_today_rounded, size: 17, color: AppColors.primary),
+                    const SizedBox(width: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Shift Date (editable for late logs)',
+                          style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                        Text(
+                          WorkShiftHelper.formatShiftDate(_selectedShiftDate),
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.edit_calendar_rounded, size: 16, color: Colors.grey),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
             // Shift & Category Row
             Row(
               children: [
@@ -1509,13 +1605,13 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
               return true;
             }).toList();
 
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.75,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-              ),
-              child: Column(
+            return Material(
+              color: theme.colorScheme.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * 0.75,
+                child: Column(
                 children: [
                   Center(
                     child: Container(
@@ -1601,6 +1697,7 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                   ),
                 ],
               ),
+              ),
             );
           },
         );
@@ -1630,13 +1727,13 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
               return true;
             }).toList();
 
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.78,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-              ),
-              child: Column(
+            return Material(
+              color: theme.colorScheme.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * 0.78,
+                child: Column(
                 children: [
                   Center(
                     child: Container(
@@ -1755,6 +1852,7 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                           ),
                   ),
                 ],
+              ),
               ),
             );
           },
@@ -1975,7 +2073,84 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
               ],
             ),
 
+            if (_selectedStatus == FaultStatus.pending) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Pending Reason (Optional)',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: PendingReason.values
+                    .where((r) => r != PendingReason.none)
+                    .map((reason) {
+                  final selected = _selectedPendingReason == reason;
+                  return ChoiceChip(
+                    label: Text(
+                      reason.label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                        color: selected ? Colors.white : theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    selected: selected,
+                    selectedColor: Colors.orange.shade700,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (val) => setState(() {
+                      _selectedPendingReason = val ? reason : PendingReason.none;
+                    }),
+                  );
+                }).toList(),
+              ),
+            ],
+
             const SizedBox(height: 14),
+
+            // Optional Occurred / Restored Time Pickers (auto-calculates downtime)
+            Row(
+              children: [
+                Expanded(
+                  child: _buildEventTimeTile(
+                    theme: theme,
+                    label: 'Occurred At (Opt)',
+                    value: _occurredAt,
+                    onPick: (dt) {
+                      setState(() {
+                        _occurredAt = dt;
+                        if (_occurredAt != null && _restoredAt != null && _restoredAt!.isAfter(_occurredAt!)) {
+                          _downtimeController.text = _restoredAt!.difference(_occurredAt!).inMinutes.toString();
+                        }
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildEventTimeTile(
+                    theme: theme,
+                    label: 'Restored At (Opt)',
+                    value: _restoredAt,
+                    onPick: (dt) {
+                      setState(() {
+                        _restoredAt = dt;
+                        if (_occurredAt != null && _restoredAt != null && _restoredAt!.isAfter(_occurredAt!)) {
+                          _downtimeController.text = _restoredAt!.difference(_occurredAt!).inMinutes.toString();
+                        }
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 12),
 
             // Downtime Minutes with +/- quick buttons
             Row(
@@ -1996,6 +2171,70 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                 _buildQuickTimeBtn('+1h', 60),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEventTimeTile({
+    required ThemeData theme,
+    required String label,
+    required DateTime? value,
+    required ValueChanged<DateTime?> onPick,
+  }) {
+    final text = value == null
+        ? 'Tap to set'
+        : '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () async {
+        final baseDate = value ?? _selectedShiftDate;
+        final pickedDate = await showDatePicker(
+          context: context,
+          initialDate: baseDate,
+          firstDate: DateTime(2020),
+          lastDate: DateTime.now().add(const Duration(days: 1)),
+        );
+        if (pickedDate == null || !mounted) return;
+        final pickedTime = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay.fromDateTime(value ?? DateTime.now()),
+        );
+        if (pickedTime == null || !mounted) return;
+        onPick(DateTime(
+          pickedDate.year,
+          pickedDate.month,
+          pickedDate.day,
+          pickedTime.hour,
+          pickedTime.minute,
+        ));
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.schedule_rounded, size: 15, color: AppColors.accent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: TextStyle(fontSize: 9.5, color: theme.colorScheme.onSurfaceVariant)),
+                  Text(text, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+            if (value != null)
+              GestureDetector(
+                onTap: () => onPick(null),
+                child: const Icon(Icons.close, size: 14, color: Colors.grey),
+              ),
           ],
         ),
       ),
@@ -2478,13 +2717,13 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
             return true;
           }).toList();
 
-          return Container(
-            height: MediaQuery.of(context).size.height * 0.7,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Column(
+          return Material(
+            color: theme.colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height * 0.7,
+              child: Column(
               children: [
                 Center(
                   child: Container(
@@ -2580,6 +2819,7 @@ class _AddFaultLogPageState extends State<AddFaultLogPage> {
                         ),
                 ),
               ],
+            ),
             ),
           );
         },

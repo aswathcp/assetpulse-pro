@@ -156,7 +156,7 @@ class HierarchyService {
   ];
   
   static const List<String> assetTypes = [
-    'Motor', 'Gearbox', 'Pump'
+    'Motor', 'Gearbox', 'Pump', 'Brake', 'Actuator'
   ];
 
   // --- Accessors ---

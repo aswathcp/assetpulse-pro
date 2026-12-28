@@ -79,6 +79,22 @@ class SearchableSelectionField<T> extends FormField<T> {
             );
           },
         );
+
+  @override
+  FormFieldState<T> createState() => _SearchableSelectionFieldState<T>();
+}
+
+class _SearchableSelectionFieldState<T> extends FormFieldState<T> {
+  @override
+  SearchableSelectionField<T> get widget => super.widget as SearchableSelectionField<T>;
+
+  @override
+  void didUpdateWidget(SearchableSelectionField<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedValue != oldWidget.selectedValue && value != widget.selectedValue) {
+      setValue(widget.selectedValue);
+    }
+  }
 }
 
 class _SearchableSelectionFieldWidget<T> extends StatelessWidget {

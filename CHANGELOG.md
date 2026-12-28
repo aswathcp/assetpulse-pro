@@ -5,6 +5,34 @@ All notable changes to **AssetPulse Pro** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-28
+
+### Added
+- **Shift Checklists Suite Redesign (v2)**:
+  - **Global Shift Timings** (`WorkShiftHelper`): Standardized **A-Shift (07:00–15:00)**, **B-Shift (15:00–23:00)**, and **C-Shift (23:00–07:00)** with midnight-rollover handling across checklists and logs.
+  - **Plant Personnel Directory (`plant_personnel`)**: Dedicated CRUD database page for non-registered **Shift Superintendent (SS)**, **Electrical Engineer**, **Electrician**, **Control Room Engineer** (shared across BF1/BF2), **Mechanical Engineer**, and **Instrumentation Technician** (no phone field, optional Employee Code).
+  - **Lux-Style Checklist Settings & Help Guide**: Replaced the hardcoded 20-preset banner with a clean **Add Checklist** / **Import JSON** / **Export** layout plus an interactive setup Help Guide bottom sheet.
+  - **Redesigned Manual Checklist Builder**: Uncluttered 3-card editor with **`Order #` (`sortOrder`)**, optional **GPS Geofence** (preserving coordinates when toggled off), reorderable fields, and a full-featured `_FieldEditorSheet` supporting `Numeric`, `Toggle`, `Stepper (Qty)`, `Personnel`, and `Text` types, `Group`, `Normal Range`, `Warn/Crit` limits, amber/red toggle alert options, **multi-condition `AND` rules (`showWhenAll`)**, and a **`V / Z` Space Heater Auto-Limit Calculator**.
+  - **Smart Form Features (`DynamicChecklistForm`)**: Auto-prefill last stored shift values on new rounds, compact **5-shift mini sparkline + variance**, live **Diesel Stock `L` / `% Full`** bar with max-capacity validation and server persistence (`Main Tank 41,000 L`, `CAT DG-1/2/3 & INTAC 825 L`), read-only auto-calculated **EV Daily Consumption** with missing-day averaging, and **`SET HIGH IDLE`** warning when a CAT DG is kept in `Auto` + `Low Idle`.
+  - **Ordered JSON Import/Export Packs**: Added `Checklist Import Sample/VAB_PIPL_Shift_Checklists.json` (19 verified, `sortOrder` 1–19 checklists calibrated from plant specs & nameplate ratings) and `Checklist_Template_Example.json` with verbatim backup/restore of geofencing and coordinates.
+- **Fault & General Work Logging Schema v2 + Multi-Provider BYOK AI**:
+  - Added `shiftDate`, `occurredAt`, `restoredAt`, separate `PendingReason` values (`waitingPermit` / `waitingShutdown`), hierarchy snapshots, and Reliability & Delay Analytics cards.
+  - Removed hardcoded developer API keys; added multi-provider BYOK AI settings (Groq, NVIDIA NIM, OpenRouter, Gemini, Mistral, OpenAI, DeepSeek, Together, Custom) with compact pipe-delimited prompts.
+- **Reports & Exports Hub**: Added **Reports** card in Operations tab with PDF/Excel export and direct Open/Share/Close dialog.
+- **Database & Excel Import Samples**: Added `Excel Import Sample/` workbooks and fixed unit-scope overwrite bugs across hierarchy/asset imports.
+
+### Changed
+- Unified Save & AI processing animations, popups, and result summaries across Fault Log and General Work Log pages.
+- Removed PCC Status and Panel Room Observations checklists, keeping one **Final Shift Remarks** field at the end (`sortOrder: 19`).
+- Mode selection (`SS` / `VFD` / `Star-Delta`) is always visible on CTP, RWP, and HBS regardless of Running/Stopped; running parameters hide when stopped.
+- Split **HT PCC 24V DC Supply & CAT DG Readiness** into its own checklist with dynamic `12V / 24V` battery charger voltage limits.
+- Calibrated real plant limits: CTP `280 kW` (`0–470 A`, `1500 sync`), RWP `110 kW` (`0–190 A`, `1500 sync`), HBS `1000 sync` (`500–990 RPM`), `5.5 MVA` transformers (with LV1/LV2/HV windings), Lead-Acid `12V/24V/110V` chargers, and Space Heaters in `A` at `230V / Z`.
+
+### Fixed
+- `SearchableSelectionField` validation failing after AI auto-selection (`didUpdateWidget` sync).
+- `AlertDialog` intrinsic width crash & disposed `TextEditingController` in AI Settings dialog.
+- `ListTile` ink-splash assertion warnings in bottom sheets, floating off-screen `SnackBar`s, `Row` overflow in General Work Log page, and PDF Unicode glyph warnings.
+
 ## [2.6.0] - 2026-12-22
 
 ### Added

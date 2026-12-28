@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'ai_fault_log_service.dart';
-import 'gemini_model_service.dart';
+import 'ai_provider_service.dart';
 import '../../features/log_data/data/models/general_work_log_model.dart';
 import '../../features/assets/data/models/master_equipment_model.dart';
 
@@ -42,20 +41,17 @@ class AiGeneralWorkLogService {
       throw Exception('Please provide shift notes or dictation text first.');
     }
 
-    final apiKey = await AiFaultLogService().getApiKey();
-
-    if (apiKey != null && apiKey.isNotEmpty) {
+    if (await AiProviderService().hasConfiguredAi()) {
       try {
-        final draft = await _callGeminiApi(
+        final draft = await _callConfiguredAiApi(
           rawText: cleanText,
-          apiKey: apiKey,
           availableEquipments: availableEquipments,
           registeredUserNames: registeredUserNames,
           registeredWorkmenNames: registeredWorkmenNames,
         );
         if (draft != null) return draft;
       } catch (e) {
-        debugPrint('Gemini Cloud General Work AI parse error: $e');
+        debugPrint('Cloud General Work AI parse error (using offline NLP): $e');
       }
     }
 
@@ -68,19 +64,32 @@ class AiGeneralWorkLogService {
     );
   }
 
-  Future<ParsedGeneralWorkAiDraft?> _callGeminiApi({
+  Future<ParsedGeneralWorkAiDraft?> _callConfiguredAiApi({
     required String rawText,
-    required String apiKey,
     required List<MasterEquipmentModel> availableEquipments,
     required List<String> registeredUserNames,
     required List<String> registeredWorkmenNames,
   }) async {
-    final models = await GeminiModelService().getCandidateModelIds(apiKey);
+    final tokens = rawText
+        .toLowerCase()
+        .split(RegExp(r'[^a-z0-9]+'))
+        .where((t) => t.length >= 2)
+        .toSet();
+    int scoreText(String text) {
+      final lower = text.toLowerCase();
+      int s = 0;
+      for (final tok in tokens) {
+        if (lower.contains(tok)) s += tok.length;
+      }
+      return s;
+    }
 
-    final equipmentCatalog = availableEquipments
-        .take(150)
-        .map((e) => '{"id": "${e.id}", "name": "${e.name}", "type": "${e.type}"}')
-        .join(',\n');
+    final rankedEq = List<MasterEquipmentModel>.from(availableEquipments)
+      ..sort((a, b) => scoreText('${b.id} ${b.name} ${b.type}').compareTo(scoreText('${a.id} ${a.name} ${a.type}')));
+    final equipmentCatalog = rankedEq
+        .take(120)
+        .map((e) => '${e.id}|${e.name}|${e.type}')
+        .join('\n');
 
     final systemInstruction = """
 You are an expert Industrial Reliability & Plant Maintenance AI.
@@ -128,51 +137,23 @@ RETURN ONLY PURE JSON with this EXACT structure (no markdown wrappers):
 }
 """;
 
-    for (final model in models) {
-      try {
-        final url = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
-        );
+    final result = await AiProviderService().generateJson(systemInstruction);
+    if (result == null) return null;
 
-        final response = await http
-            .post(
-              url,
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'contents': [
-                  {
-                    'parts': [{'text': systemInstruction}]
-                  }
-                ],
-                'generationConfig': {
-                  'temperature': 0.1,
-                  'responseMimeType': 'application/json',
-                },
-              }),
-            )
-            .timeout(const Duration(seconds: 14));
+    final data = result.json;
+    DateTime? parsedDate;
+    if (data['date'] != null) {
+      parsedDate = DateTime.tryParse(data['date'].toString());
+    }
 
-        if (response.statusCode == 200) {
-          final body = jsonDecode(response.body);
-          final candidates = body['candidates'] as List?;
-          if (candidates != null && candidates.isNotEmpty) {
-            final partText = candidates[0]['content']['parts'][0]['text']?.toString() ?? '';
-            final cleanJson = partText.replaceAll('```json', '').replaceAll('```', '').trim();
-            final Map<String, dynamic> data = jsonDecode(cleanJson);
+    final engineers = (data['detectedEngineers'] as List?)?.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList() ?? [];
+    final workmen = (data['detectedWorkmen'] as List?)?.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList() ?? [];
 
-            DateTime? parsedDate;
-            if (data['date'] != null) {
-              parsedDate = DateTime.tryParse(data['date'].toString());
-            }
+    final rawWorks = data['equipmentWorks'] as List? ?? [];
+    final List<EquipmentWorkBlock> blocks = [];
 
-            final engineers = (data['detectedEngineers'] as List?)?.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList() ?? [];
-            final workmen = (data['detectedWorkmen'] as List?)?.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList() ?? [];
-
-            final rawWorks = data['equipmentWorks'] as List? ?? [];
-            final List<EquipmentWorkBlock> blocks = [];
-
-            for (int i = 0; i < rawWorks.length; i++) {
-              final w = rawWorks[i];
+    for (int i = 0; i < rawWorks.length; i++) {
+      final w = rawWorks[i];
               final tasks = (w['tasks'] as List?)?.map((t) => t.toString().trim()).where((t) => t.isNotEmpty).toList() ?? [];
               if (tasks.isEmpty && w['equipmentName'] == null) continue;
 
@@ -203,23 +184,15 @@ RETURN ONLY PURE JSON with this EXACT structure (no markdown wrappers):
               );
             }
 
-            await GeminiModelService().markModelWorking(model);
             return ParsedGeneralWorkAiDraft(
               date: parsedDate,
               shift: data['shift']?.toString().toLowerCase() ?? 'as',
-              location: data['location']?.toString(),
-              detectedEngineers: engineers,
-              detectedWorkmen: workmen,
-              equipmentWorks: blocks,
-              usedModel: model,
-            );
-          }
-        }
-      } catch (e) {
-        debugPrint('Error with $model in AiGeneralWorkLogService: $e');
-      }
-    }
-    return null;
+      location: data['location']?.toString(),
+      detectedEngineers: engineers,
+      detectedWorkmen: workmen,
+      equipmentWorks: blocks,
+      usedModel: '${result.provider.name}:${result.usedModel}',
+    );
   }
 
   ParsedGeneralWorkAiDraft _parseWithLocalRules({

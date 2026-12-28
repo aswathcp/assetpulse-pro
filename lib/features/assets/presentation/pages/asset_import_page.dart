@@ -108,7 +108,12 @@ class _AssetImportPageState extends State<AssetImportPage> {
     _updateUnitList();
 
     if (!_isUnitLocked) {
-      _userUnitId = widget.unitId ?? cleanUnit ?? (_units.isNotEmpty ? _units.first : null);
+      final candidate = widget.unitId ?? cleanUnit;
+      _userUnitId = (candidate != null && _units.contains(candidate))
+          ? candidate
+          : (_units.isNotEmpty ? _units.first : null);
+    } else if (_userUnitId == null || !_units.contains(_userUnitId)) {
+      _userUnitId = _units.isNotEmpty ? _units.first : _userUnitId;
     }
 
     if (mounted) {

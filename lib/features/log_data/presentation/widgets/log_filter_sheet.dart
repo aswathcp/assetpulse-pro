@@ -16,6 +16,7 @@ class LogFilterOptions {
   final String? priority; // Fault logs only: 'critical', 'high', 'medium', 'low'
   final String? odcStatus; // Fault logs only: 'applicable', 'open', 'closed'
   final String? odcObject; // Fault logs only: ODC Component / Object Part
+  final String? pendingReason; // Fault logs only: PendingReason enum name
   final bool onlyWithFollowUp; // General work logs only
 
   const LogFilterOptions({
@@ -31,6 +32,7 @@ class LogFilterOptions {
     this.priority,
     this.odcStatus,
     this.odcObject,
+    this.pendingReason,
     this.onlyWithFollowUp = false,
   });
 
@@ -47,6 +49,7 @@ class LogFilterOptions {
     if (priority != null) count++;
     if (odcStatus != null) count++;
     if (odcObject != null) count++;
+    if (pendingReason != null) count++;
     if (onlyWithFollowUp) count++;
     return count;
   }
@@ -77,6 +80,8 @@ class LogFilterOptions {
     bool clearOdcStatus = false,
     String? odcObject,
     bool clearOdcObject = false,
+    String? pendingReason,
+    bool clearPendingReason = false,
     bool? onlyWithFollowUp,
   }) {
     return LogFilterOptions(
@@ -92,6 +97,7 @@ class LogFilterOptions {
       priority: clearPriority ? null : (priority ?? this.priority),
       odcStatus: clearOdcStatus ? null : (odcStatus ?? this.odcStatus),
       odcObject: clearOdcObject ? null : (odcObject ?? this.odcObject),
+      pendingReason: clearPendingReason ? null : (pendingReason ?? this.pendingReason),
       onlyWithFollowUp: onlyWithFollowUp ?? this.onlyWithFollowUp,
     );
   }
@@ -259,6 +265,10 @@ class ActiveFilterChipsBar extends StatelessWidget {
             if (filters.odcObject != null)
               _chip('Component: ${filters.odcObject}', () {
                 onChanged(filters.copyWith(clearOdcObject: true));
+              }),
+            if (filters.pendingReason != null)
+              _chip('Reason: ${filters.pendingReason}', () {
+                onChanged(filters.copyWith(clearPendingReason: true));
               }),
             if (filters.onlyWithFollowUp)
               _chip('Has Follow-Up', () {
@@ -581,6 +591,32 @@ Future<LogFilterOptions?> showLogFilterSheet(
                             ),
                           ),
                         ],
+                        const SizedBox(height: 16),
+                        const Text('Pending Reason', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: const [
+                            ('underRepair', 'Under Repair'),
+                            ('waitingSpare', 'Waiting Spare'),
+                            ('waitingPermit', 'Waiting Permit'),
+                            ('waitingShutdown', 'Waiting Shutdown'),
+                            ('awaitingSupport', 'Awaiting Support'),
+                          ].map((entry) {
+                            final selected = temp.pendingReason == entry.$1;
+                            return ChoiceChip(
+                              label: Text(entry.$2, style: const TextStyle(fontSize: 11.5)),
+                              selected: selected,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (sel) => setModalState(
+                                () => temp = sel
+                                    ? temp.copyWith(pendingReason: entry.$1)
+                                    : temp.copyWith(clearPendingReason: true),
+                              ),
+                            );
+                          }).toList(),
+                        ),
                       ],
 
                       if (showFollowUpFilter) ...[

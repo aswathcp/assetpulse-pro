@@ -1,0 +1,115 @@
+{
+  "exportVersion": 2,
+  "exportedAt": "2026-12-28T15:55:00+05:30",
+  "plantId": "YOUR_PLANT",
+  "unitId": "YOUR_UNIT",
+  "description": "Reusable starter template showing all supported checklist field types, limits, alert options, grouping, personnel role lookup, and conditional visibility.",
+  "checklists": [
+    {
+      "name": "Sample Pump & VFD Checklist",
+      "category": "Motor & Pumps",
+      "checklistTypeKey": "motor_status",
+      "description": "Example showing toggle, conditional VFD fields, numeric limits, stepper qty, personnel role, and remarks.",
+      "isLocationRequired": false,
+      "latitude": 0.0,
+      "longitude": 0.0,
+      "fields": [
+        {
+          "name": "Shift Engineer",
+          "type": "personnel",
+          "role": "Shift Engineer",
+          "group": "Shift Team"
+        },
+        {
+          "name": "Pump-1 Running",
+          "type": "toggle",
+          "options": [
+            "Running",
+            "Stopped"
+          ],
+          "group": "Pump-1"
+        },
+        {
+          "name": "Pump-1 Mode",
+          "type": "toggle",
+          "options": [
+            "Star-Delta",
+            "VFD"
+          ],
+          "group": "Pump-1",
+          "showWhenField": "Pump-1 Running",
+          "showWhenEquals": "Running"
+        },
+        {
+          "name": "Pump-1 Auto Mode",
+          "type": "toggle",
+          "options": [
+            "Auto",
+            "Manual",
+            "Off"
+          ],
+          "warnOptions": [
+            "Manual",
+            "Off"
+          ],
+          "group": "Pump-1"
+        },
+        {
+          "name": "Pump-1 Current (A)",
+          "type": "numeric",
+          "normalRange": "Normal: 0-150 A",
+          "nominalValue": 110.0,
+          "warningMax": 150.0,
+          "criticalMax": 180.0,
+          "group": "Pump-1",
+          "showWhenField": "Pump-1 Running",
+          "showWhenEquals": "Running"
+        },
+        {
+          "name": "Pump-1 VFD Frequency (Hz)",
+          "type": "numeric",
+          "normalRange": "Normal: 25-50 Hz",
+          "warningMin": 20.0,
+          "warningMax": 50.5,
+          "group": "Pump-1",
+          "showWhenField": "Pump-1 Mode",
+          "showWhenEquals": "VFD"
+        },
+        {
+          "name": "Pump-1 VFD Drive Temp (°C)",
+          "type": "numeric",
+          "normalRange": "Normal: < 55°C",
+          "warningMax": 55.0,
+          "criticalMax": 65.0,
+          "group": "Pump-1",
+          "showWhenField": "Pump-1 Mode",
+          "showWhenEquals": "VFD"
+        },
+        {
+          "name": "Pump-1 VFD Fan Status",
+          "type": "toggle",
+          "options": [
+            "Running",
+            "Stopped"
+          ],
+          "criticalOptions": [
+            "Stopped"
+          ],
+          "group": "Pump-1",
+          "showWhenField": "Pump-1 Mode",
+          "showWhenEquals": "VFD"
+        },
+        {
+          "name": "Spare Seal Kits Qty",
+          "type": "stepper",
+          "group": "Spares Check"
+        },
+        {
+          "name": "Final Remarks",
+          "type": "text",
+          "group": "Remarks"
+        }
+      ]
+    }
+  ]
+}

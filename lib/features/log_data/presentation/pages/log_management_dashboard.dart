@@ -36,6 +36,9 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (mounted) setState(() {});
+    });
     _loadScope();
   }
 
@@ -168,10 +171,49 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showAddLogMenu,
+        onPressed: () {
+          if (_tabController.index == 0) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddFaultLogPage(
+                  masterEquipmentId: '',
+                  masterEquipmentName: '',
+                  plantId: _selectedPlant,
+                  unitId: _selectedUnit,
+                ),
+              ),
+            );
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddGenWorkLogPage(
+                  plantId: _selectedPlant,
+                  unitId: _selectedUnit,
+                ),
+              ),
+            );
+          }
+        },
         backgroundColor: AppColors.primaryLight,
-        icon: const Icon(Icons.auto_awesome, color: Colors.white, size: 20),
-        label: const Text('Log Fault (AI)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        icon: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: Icon(
+            _tabController.index == 0 ? Icons.report_problem_rounded : Icons.engineering_rounded,
+            key: ValueKey(_tabController.index),
+            color: Colors.white,
+            size: 20,
+          ),
+        ),
+        label: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: Text(
+            _tabController.index == 0 ? 'Log Fault (AI)' : 'Log Work (AI)',
+            key: ValueKey('label_${_tabController.index}'),
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+        ),
       ),
     );
   }
@@ -195,6 +237,7 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey('log_plant_${_selectedPlant ?? ''}'),
                   initialValue: _plants.contains(_selectedPlant) ? _selectedPlant : (_plants.isNotEmpty ? _plants.first : null),
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Select Plant', border: InputBorder.none),
@@ -214,6 +257,7 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
               const SizedBox(width: 16),
               Expanded(
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey('log_unit_${_selectedPlant ?? ''}_${_selectedUnit ?? ''}'),
                   initialValue: _units.contains(_selectedUnit) ? _selectedUnit : (_units.isNotEmpty ? _units.first : null),
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Select Unit', border: InputBorder.none),
@@ -249,81 +293,6 @@ class _LogManagementDashboardState extends State<LogManagementDashboard> with Si
       showAppBar: false,
       plantId: _selectedPlant,
       unitId: _selectedUnit,
-    );
-  }
-
-  void _showAddLogMenu() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Colors.purpleAccent, Colors.blueAccent],
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.auto_awesome, color: Colors.white, size: 20),
-                ),
-                title: const Text('Log Equipment Fault', style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('AI Voice / Free Text Auto-Fill + Manual Entry', style: TextStyle(fontSize: 11)),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AddFaultLogPage(
-                        masterEquipmentId: '',
-                        masterEquipmentName: '',
-                        plantId: _selectedPlant,
-                        unitId: _selectedUnit,
-                      ),
-                    ),
-                  );
-                },
-              ),
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2563EB).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.engineering, color: Color(0xFF2563EB), size: 20),
-                ),
-                title: const Text('Log General Work', style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('WhatsApp Log Fast-Paste + Multi-Task Entry', style: TextStyle(fontSize: 11)),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AddGenWorkLogPage(
-                        plantId: _selectedPlant,
-                        unitId: _selectedUnit,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

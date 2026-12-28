@@ -5,8 +5,11 @@ class EquipmentWorkBlock {
   final String id;
   final String? masterEquipmentId;
   final String equipmentName;
+  final String? equipmentType;
   final String? assetId;
   final String? assetName;
+  final String? panelRoomId;
+  final String? panelId;
   final String? feederId;
   final String? feederName;
   final String? location;
@@ -14,14 +17,18 @@ class EquipmentWorkBlock {
   final String category;
   final List<String> tasks;
   final String? pendingFollowUp;
+  final int? durationMinutes;
   final String status; // 'completed' or 'pending'
 
   EquipmentWorkBlock({
     required this.id,
     this.masterEquipmentId,
     required this.equipmentName,
+    this.equipmentType,
     this.assetId,
     this.assetName,
+    this.panelRoomId,
+    this.panelId,
     this.feederId,
     this.feederName,
     this.location,
@@ -29,6 +36,7 @@ class EquipmentWorkBlock {
     this.category = 'General Maintenance',
     this.tasks = const [],
     this.pendingFollowUp,
+    this.durationMinutes,
     this.status = 'completed',
   });
 
@@ -40,8 +48,11 @@ class EquipmentWorkBlock {
       'id': id,
       'masterEquipmentId': masterEquipmentId,
       'equipmentName': equipmentName,
+      'equipmentType': equipmentType,
       'assetId': assetId,
       'assetName': assetName,
+      'panelRoomId': panelRoomId,
+      'panelId': panelId,
       'feederId': feederId,
       'feederName': feederName,
       'location': location,
@@ -49,6 +60,7 @@ class EquipmentWorkBlock {
       'category': category,
       'tasks': tasks,
       'pendingFollowUp': pendingFollowUp,
+      'durationMinutes': durationMinutes,
       'status': status,
     };
   }
@@ -63,8 +75,11 @@ class EquipmentWorkBlock {
       id: map['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
       masterEquipmentId: map['masterEquipmentId']?.toString(),
       equipmentName: map['equipmentName']?.toString() ?? 'Equipment',
+      equipmentType: map['equipmentType']?.toString(),
       assetId: map['assetId']?.toString(),
       assetName: map['assetName']?.toString(),
+      panelRoomId: map['panelRoomId']?.toString(),
+      panelId: map['panelId']?.toString(),
       feederId: map['feederId']?.toString(),
       feederName: map['feederName']?.toString(),
       location: map['location']?.toString(),
@@ -72,6 +87,7 @@ class EquipmentWorkBlock {
       category: map['category']?.toString() ?? 'General Maintenance',
       tasks: parsedTasks,
       pendingFollowUp: map['pendingFollowUp']?.toString(),
+      durationMinutes: (map['durationMinutes'] is num) ? (map['durationMinutes'] as num).toInt() : null,
       status: map['status']?.toString() ?? 'completed',
     );
   }
@@ -164,8 +180,12 @@ class GeneralWorkLogModel {
   }
 
   Map<String, dynamic> toMap() {
+    final shiftDateStr = WorkShiftHelper.formatShiftDate(date);
     return {
+      'schemaVersion': 2,
       'date': Timestamp.fromDate(date),
+      'shiftDate': shiftDateStr,
+      'yearMonth': WorkShiftHelper.formatYearMonth(date),
       'shift': shift.name,
       'plantId': plantId,
       'unitId': unitId,

@@ -10,6 +10,7 @@ import '../../../../features/assets/data/models/isolation_permit_model.dart';
 import 'isolation_management_page.dart';
 import '../../../log_data/presentation/pages/log_management_dashboard.dart';
 import 'checklist/checklist_management_dashboard.dart';
+import 'reports_page.dart';
 
 import 'sld/single_line_diagram_page.dart';
 
@@ -97,9 +98,9 @@ class _OperationsTabState extends State<OperationsTab> {
                 children: [
                   Expanded(child: _buildChecklistCard(context)),
                   const SizedBox(width: 16),
-                  Expanded(child: _buildSafetyCard(context)),
+                  Expanded(child: _buildReportsCard(context)),
                   const SizedBox(width: 16),
-                  const Spacer(),
+                  Expanded(child: _buildSafetyCard(context)),
                 ],
               ),
             ] else ...[
@@ -121,9 +122,9 @@ class _OperationsTabState extends State<OperationsTab> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Expanded(child: _buildSafetyCard(context)),
+                  Expanded(child: _buildReportsCard(context)),
                   const SizedBox(width: 16),
-                  const Spacer(),
+                  Expanded(child: _buildSafetyCard(context)),
                 ],
               ),
             ],
@@ -195,6 +196,19 @@ class _OperationsTabState extends State<OperationsTab> {
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const ChecklistManagementDashboard()),
+      ),
+    );
+  }
+
+  Widget _buildReportsCard(BuildContext context) {
+    return _buildDashboardCard(
+      context,
+      title: 'Reports &\nExports',
+      icon: Icons.assessment_rounded,
+      color: Colors.amber,
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const ReportsPage()),
       ),
     );
   }

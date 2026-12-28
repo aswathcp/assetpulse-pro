@@ -55,6 +55,41 @@ The specific physical, serial-numbered component attached to a Master Equipment 
 
 ---
 
+## Operational Collections (v2.7.0)
+
+### `fault_logs` (Schema v2)
+- `id`, `businessId`, `plantId`, `unitId`, `schemaVersion` (`2`)
+- **Shift Timing**: `shiftDate` (`YYYY-MM-DD`, C-Shift `00:00–06:59` mapped to previous day), `shift` (`as` / `bs` / `cs` / `gs`), `occurredAt`, `restoredAt`
+- **Classification & Delay Tracking**: `category`, `priority`, `status` (`pending` / `closed`), `pendingReason` (`none` / `underRepair` / `waitingSpare` / `waitingPermit` / `waitingShutdown` / `awaitingSupport`)
+- **Hierarchy Snapshot**: `locationId`, `panelId`, `feederId`, `masterEquipmentId`, `assetId`, `faultTypeId`, `odcId`
+- **Personnel**: `assignedEngineerIds`, `assignedTechnicianIds`, `reportedBy`
+
+### `general_work_logs`
+- `id`, `businessId`, `plantId`, `unitId`, `shiftDate`, `shift`, `status` (`completed` / `pending`), `description`, `assignedEngineerIds`, `assignedTechnicianIds`, hierarchy links
+
+### `plant_personnel`
+Reusable directory for non-registered shift/plant staff used inside Shift Checklists:
+- `name` (Required), `role` (`Shift Superintendent (SS)`, `Electrical Engineer`, `Electrician`, `Control Room Engineer`, `Mechanical Engineer`, `Instrumentation Technician`)
+- `employeeId` (Optional), `plantId`, `unitId`, `isActive`, `createdAt`, `updatedAt`
+
+### `custom_checklists`
+Configurable per-plant/unit shift checklist definitions (100% manual builder or JSON import/export):
+- `id`, `name`, `description`, `category`, `checklistTypeKey`, `sortOrder` (Integer, ascending display order)
+- `plantId`, `unitId`, `businessId`
+- `isLocationRequired` (bool), `latitude` (double), `longitude` (double) — preserved when geofencing is toggled off
+- `fields` (List of field definitions):
+  - Common: `name`, `type` (`numeric` | `toggle` | `stepper` | `personnel` | `text`), `group`, `showWhenField` / `showWhenEquals`, `showWhenAll` (`[{field, equals}]`)
+  - Numeric: `normalRange`, `nominalValue`, `warningMin`, `warningMax`, `criticalMin`, `criticalMax`, `supplyVoltage`, `nominalImpedance`
+  - Toggle: `options`, `warnOptions`, `criticalOptions`
+  - Personnel: `role`
+
+### `checklist_submissions`
+- `id`, `checklistType`, `locationTargetId`, `plantId`, `unitId`, `businessId`, `shift` (`AS` / `BS` / `CS`)
+- `timestampStart`, `timestampEnd`, `submittedBy`, `submittedByName`, `isVerifiedLocation`, `startCoordinates`, `endCoordinates`
+- `fields` (Map of submitted readings + derived values such as `CAT DG1 (L)`, `CAT DG1 (%)`, `Main Tank (%)`, and auto-calculated `Daily Consumption (kWh)`)
+
+---
+
 ## Structural Workflow Examples by Scenario
 
 ### Scenario 1. Electrical Department (Rigid Power Tracking)

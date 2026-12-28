@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../../../core/services/ai_provider_service.dart';
 import '../../../../core/widgets/gemini_settings_dialog.dart';
 import '../../../../core/constants/app_roles.dart';
 import '../../../../core/services/auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import '../../../../core/services/hierarchy_service.dart';
-import '../../../../core/services/ai_fault_log_service.dart';
 import '../../../../core/services/ai_general_work_log_service.dart';
 import '../../../../core/services/others_suggestion_service.dart';
 import '../../../../core/utils/permission_helper.dart';
@@ -48,6 +48,8 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
   bool _isAiExtracting = false;
   bool _showAiCard = true;
   bool _hasGeminiApiKey = false;
+  String _aiProviderBadge = 'OFFLINE NLP';
+  String? _aiFeedbackMessage;
 
   // AI Prompt Controller
   final TextEditingController _aiPromptController = TextEditingController();
@@ -210,11 +212,13 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
   }
 
   Future<void> _checkApiKey() async {
-    final aiService = AiFaultLogService();
-    final key = await aiService.getApiKey();
+    final providerService = AiProviderService();
+    final provider = await providerService.getSelectedProvider();
+    final configured = await providerService.hasConfiguredAi();
     if (mounted) {
       setState(() {
-        _hasGeminiApiKey = key != null && key.trim().isNotEmpty;
+        _hasGeminiApiKey = configured;
+        _aiProviderBadge = configured ? '${provider.name.toUpperCase()} CLOUD AI' : 'OFFLINE NLP';
       });
     }
   }
@@ -345,7 +349,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
             ],
           ),
           backgroundColor: const Color(0xFF1E293B),
-          behavior: SnackBarBehavior.floating,
+          behavior: SnackBarBehavior.fixed,
         ),
       );
       setState(() {
@@ -463,7 +467,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
         SnackBar(
           content: Text('"${picked.label}" submitted for admin review!'),
           backgroundColor: const Color(0xFF1E293B),
-          behavior: SnackBarBehavior.floating,
+          behavior: SnackBarBehavior.fixed,
         ),
       );
       setState(() {
@@ -484,7 +488,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
           const SnackBar(
             content: Text('Location changed: previous equipment and feeder unlinked.'),
             duration: Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
+            behavior: SnackBarBehavior.fixed,
           ),
         );
       }
@@ -510,7 +514,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
         const SnackBar(
           content: Text('Location changed: previous equipment and feeder unlinked.'),
           duration: Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
+          behavior: SnackBarBehavior.fixed,
         ),
       );
     }
@@ -555,7 +559,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
         SnackBar(
           content: Text('"${picked.label}" submitted for admin review!'),
           backgroundColor: const Color(0xFF1E293B),
-          behavior: SnackBarBehavior.floating,
+          behavior: SnackBarBehavior.fixed,
         ),
       );
       setState(() {
@@ -574,7 +578,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
           const SnackBar(
             content: Text('Feeder changed: previous equipment unlinked.'),
             duration: Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
+            behavior: SnackBarBehavior.fixed,
           ),
         );
       }
@@ -598,7 +602,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
         const SnackBar(
           content: Text('Feeder changed: previous equipment unlinked.'),
           duration: Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
+          behavior: SnackBarBehavior.fixed,
         ),
       );
     }
@@ -700,6 +704,9 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
         if (_equipmentBlocks.any((b) => b.status == 'pending')) {
           _selectedStatus = 'pending';
         }
+        _aiFeedbackMessage = draft.usedModel != null
+            ? 'AI (${draft.usedModel}) extracted ${_equipmentBlocks.length} equipment work block(s)!'
+            : 'Offline NLP extracted ${_equipmentBlocks.length} equipment work block(s)!';
       });
 
       if (!mounted) return;
@@ -707,17 +714,18 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.auto_awesome, color: Colors.amberAccent, size: 20),
+              const Icon(Icons.check_circle_outline, color: Colors.white, size: 19),
               const SizedBox(width: 8),
-              Text(
-                draft.usedModel != null
-                    ? 'Gemini (${draft.usedModel}) extracted & classified ${_equipmentBlocks.length} equipment work blocks!'
-                    : 'Offline NLP extracted & classified ${_equipmentBlocks.length} equipment work blocks!',
+              Expanded(
+                child: Text(
+                  _aiFeedbackMessage!,
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w500),
+                ),
               ),
             ],
           ),
-          backgroundColor: const Color(0xFF1E293B),
-          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.green.shade800,
+          behavior: SnackBarBehavior.fixed,
         ),
       );
     } catch (e) {
@@ -758,13 +766,13 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
               return true;
             }).toList();
 
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.72,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Column(
+            return Material(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * 0.72,
+                child: Column(
                 children: [
                   Container(
                     width: 38,
@@ -869,6 +877,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
                   ),
                 ],
               ),
+              ),
             );
           },
         );
@@ -898,13 +907,13 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
               return true;
             }).toList();
 
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.72,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Column(
+            return Material(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * 0.72,
+                child: Column(
                 children: [
                   Container(
                     width: 38,
@@ -1012,6 +1021,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
                   ),
                 ],
               ),
+              ),
             );
           },
         );
@@ -1105,17 +1115,31 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
       }
 
       if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context, true);
         final count = normalizedBlocks.length;
         final msg = widget.existingLog != null
-            ? 'General log updated successfully!'
+            ? 'General work log updated successfully!'
             : count > 1
-                ? '$count work logs saved separately successfully!'
+                ? '$count general work logs saved successfully!'
                 : 'General work log saved successfully!';
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(
-            content: Text(msg),
-            backgroundColor: Colors.green,
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_outline, color: Colors.white, size: 19),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    msg,
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.green.shade800,
+            behavior: SnackBarBehavior.fixed,
+            duration: const Duration(seconds: 3),
           ),
         );
       }
@@ -1123,7 +1147,14 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
       if (mounted) {
         setState(() => _isSaving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving work log: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              'Error saving work log: $e',
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            ),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.fixed,
+          ),
         );
       }
     }
@@ -1516,7 +1547,7 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
                                   ),
                                   const SizedBox(width: 3),
                                   Text(
-                                    _hasGeminiApiKey ? 'GEMINI CLOUD AI' : 'OFFLINE NLP',
+                                    _aiProviderBadge,
                                     style: TextStyle(
                                       fontSize: 9,
                                       fontWeight: FontWeight.bold,
@@ -1619,12 +1650,38 @@ class _AddGenWorkLogPageState extends State<AddGenWorkLogPage> {
                             children: [
                               Icon(Icons.auto_awesome, size: 17, color: Colors.amberAccent),
                               SizedBox(width: 8),
-                              Text('✨ AI Extract & Auto-Fill All', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                              Text('AI Extract & Auto-Fill All', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                             ],
                           ),
                   ),
                 ),
               ),
+
+              if (_aiFeedbackMessage != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 16),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _aiFeedbackMessage!,
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.greenAccent),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ],
         ),

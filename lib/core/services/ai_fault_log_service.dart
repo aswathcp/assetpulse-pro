@@ -1,12 +1,9 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/assets/data/models/fault_log_model.dart';
 import '../../features/assets/data/models/master_equipment_model.dart';
 import '../../features/assets/data/models/asset_model.dart';
 import '../constants/odc_catalog_data.dart';
-import 'gemini_model_service.dart';
+import 'ai_provider_service.dart';
 
 class ParsedFaultLogDraft {
   final String? equipmentId;
@@ -65,53 +62,24 @@ class AiFaultLogService {
   factory AiFaultLogService() => _instance;
   AiFaultLogService._internal();
 
-  static const String _prefApiKey = 'gemini_ai_api_key';
-  static const String _prefUseDeveloperKey = 'use_developer_gemini_key';
-
-  /// Developer fallback key — allows users to try AI without their own key.
-  /// This is rate-limited and shared. Users with heavy usage should get their own
-  /// free key from aistudio.google.com
-  static const String _developerKey = 'AQ.Ab8RN6KPy5flcaO9nkfRox18rgZ54u4iIre_48_vmA-it_AG1A';
-
-  String? _customApiKey;
-
+  /// Returns the currently active user-provided API key stored locally on device.
+  /// No API key is ever hardcoded in app files.
   Future<String?> getApiKey() async {
-    // 1. In-memory custom key (user's own)
-    if (_customApiKey != null && _customApiKey!.isNotEmpty) {
-      return _customApiKey;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_prefApiKey);
-    if (saved != null && saved.isNotEmpty) {
-      _customApiKey = saved;
-      return _customApiKey;
-    }
-    // 2. Developer key fallback — shared, rate-limited
-    final useDev = prefs.getBool(_prefUseDeveloperKey) ?? true; // on by default
-    if (useDev) return _developerKey;
-    return null;
+    final provider = await AiProviderService().getSelectedProvider();
+    if (!provider.requiresApiKey) return 'local-custom';
+    final key = await AiProviderService().getApiKey(provider);
+    return key.isNotEmpty ? key : null;
   }
 
-  Future<bool> isUsingDeveloperKey() async {
-    final prefs = await SharedPreferences.getInstance();
-    final userKey = prefs.getString(_prefApiKey) ?? '';
-    return userKey.isEmpty;
-  }
+  Future<bool> isUsingDeveloperKey() async => false;
 
-  Future<bool> getDeveloperKeyEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_prefUseDeveloperKey) ?? true;
-  }
+  Future<bool> getDeveloperKeyEnabled() async => false;
 
-  Future<void> setDeveloperKeyEnabled(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefUseDeveloperKey, enabled);
-  }
+  Future<void> setDeveloperKeyEnabled(bool enabled) async {}
 
   Future<void> saveApiKey(String key) async {
-    _customApiKey = key.trim();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefApiKey, _customApiKey!);
+    final provider = await AiProviderService().getSelectedProvider();
+    await AiProviderService().saveApiKey(provider, key);
   }
 
 
@@ -185,14 +153,11 @@ class AiFaultLogService {
       throw Exception('Please provide a fault description or voice dictation.');
     }
 
-    final apiKey = await getApiKey();
-
-    // 1. Try Google Gemini Generative AI if API key is provided
-    if (apiKey != null && apiKey.isNotEmpty) {
+    // 1. Try configured Cloud/Custom AI provider if user has set a key
+    if (await AiProviderService().hasConfiguredAi()) {
       try {
-        final cloudDraft = await _callGeminiApi(
+        final cloudDraft = await _callConfiguredAiApi(
           rawPrompt: cleanPrompt,
-          apiKey: apiKey,
           availableEquipments: availableEquipments,
           availableSubAssets: availableSubAssets,
           availableFaultTypes: availableFaultTypes,
@@ -202,7 +167,7 @@ class AiFaultLogService {
           return cloudDraft;
         }
       } catch (e) {
-        debugPrint('Gemini Cloud AI parse error: $e');
+        debugPrint('Cloud AI parse error (falling back to offline NLP): $e');
       }
     }
 
@@ -216,44 +181,67 @@ class AiFaultLogService {
     );
   }
 
-  /// Cloud Gemini parser using auto-discovered best free-tier model & `package:http`
-  Future<ParsedFaultLogDraft?> _callGeminiApi({
+  Future<ParsedFaultLogDraft?> _callConfiguredAiApi({
     required String rawPrompt,
-    required String apiKey,
     required List<MasterEquipmentModel> availableEquipments,
     required List<AssetModel> availableSubAssets,
     required List<Map<String, dynamic>> availableFaultTypes,
     required List<Map<String, dynamic>> availableOdcCauses,
   }) async {
-    final models = await GeminiModelService().getCandidateModelIds(apiKey);
+    final promptTokens = rawPrompt
+        .toLowerCase()
+        .split(RegExp(r'[^a-z0-9]+'))
+        .where((t) => t.length >= 2)
+        .toSet();
 
-    final equipmentCatalog = availableEquipments
-        .take(150)
-        .map((e) => '{"id": "${e.id}", "name": "${e.name}", "type": "${e.type}"}')
-        .join(',\n');
+    int scoreText(String text) {
+      final lower = text.toLowerCase();
+      int s = 0;
+      for (final tok in promptTokens) {
+        if (lower.contains(tok)) s += tok.length;
+      }
+      return s;
+    }
 
-    final subAssetCatalog = availableSubAssets
+    // Prioritize items matching keywords in the prompt, formatted compactly to fit free-tier token limits
+    final rankedEq = List<MasterEquipmentModel>.from(availableEquipments)
+      ..sort((a, b) => scoreText('${b.id} ${b.name} ${b.type}').compareTo(scoreText('${a.id} ${a.name} ${a.type}')));
+    final equipmentCatalog = rankedEq
+        .take(120)
+        .map((e) => '${e.id}|${e.name}|${e.type}')
+        .join('\n');
+
+    final rankedSub = List<AssetModel>.from(availableSubAssets)
+      ..sort((a, b) => scoreText('${b.id} ${b.tagNo} ${b.name} ${b.type.name}').compareTo(scoreText('${a.id} ${a.tagNo} ${a.name} ${a.type.name}')));
+    final subAssetCatalog = rankedSub
         .take(60)
-        .map((a) => '{"id": "${a.id}", "tagNo": "${a.tagNo}", "type": "${a.type.name}"}')
-        .join(',\n');
+        .map((a) => '${a.id}|${a.tagNo}|${a.type.name}|${a.masterEquipmentId}')
+        .join('\n');
 
-    final faultTypeCatalog = availableFaultTypes
-        .take(80)
-        .map((f) => '{"id": "${f['id']}", "name": "${f['name'] ?? f['faultTypeName'] ?? f['id']}", "category": "${f['category'] ?? f['discipline'] ?? ''}"}')
-        .join(',\n');
+    final rankedFt = List<Map<String, dynamic>>.from(availableFaultTypes)
+      ..sort((a, b) {
+        final bTxt = '${b['id']} ${b['name'] ?? b['Fault_Name'] ?? ''} ${b['category'] ?? b['discipline'] ?? ''}';
+        final aTxt = '${a['id']} ${a['name'] ?? a['Fault_Name'] ?? ''} ${a['category'] ?? a['discipline'] ?? ''}';
+        return scoreText(bTxt).compareTo(scoreText(aTxt));
+      });
+    final faultTypeCatalog = rankedFt
+        .take(60)
+        .map((f) => '${f['id']}|${f['name'] ?? f['Fault_Name'] ?? f['id']}|${f['category'] ?? f['discipline'] ?? ''}')
+        .join('\n');
 
-    final odcCatalog = availableOdcCauses.isNotEmpty
-        ? availableOdcCauses.take(100).map((o) {
-            final obj = o['objectPart'] ?? o['Object_Part'] ?? o['object'] ?? '';
-            final dmg = o['damage'] ?? o['Damage_Mode'] ?? o['damageMode'] ?? '';
-            final cau = o['cause'] ?? o['Root_Cause'] ?? o['rootCause'] ?? o['name'] ?? '';
-            final disc = o['discipline'] ?? o['category'] ?? '';
-            return '{"object": "$obj", "damage": "$dmg", "cause": "$cau", "discipline": "$disc"}';
-          }).join(',\n')
-        : OdcCatalogData.allCatalog
-            .take(60)
-            .map((o) => '{"object": "${o.objectName}", "damage": "${o.damageName}", "cause": "${o.causeName}"}')
-            .join(',\n');
+    final odcSource = availableOdcCauses.isNotEmpty
+        ? availableOdcCauses.map((o) => (
+              obj: (o['objectPart'] ?? o['Object_Part'] ?? o['object'] ?? '').toString(),
+              dmg: (o['damage'] ?? o['Damage_Mode'] ?? o['damageMode'] ?? '').toString(),
+              cau: (o['cause'] ?? o['Root_Cause'] ?? o['rootCause'] ?? o['name'] ?? '').toString(),
+            ))
+        : OdcCatalogData.allCatalog.map((o) => (obj: o.objectName, dmg: o.damageName, cau: o.causeName));
+    final rankedOdc = odcSource.toList()
+      ..sort((a, b) => scoreText('${b.obj} ${b.dmg} ${b.cau}').compareTo(scoreText('${a.obj} ${a.dmg} ${a.cau}')));
+    final odcCatalog = rankedOdc
+        .take(50)
+        .map((o) => '${o.obj}|${o.dmg}|${o.cau}')
+        .join('\n');
 
     final systemInstruction = """
 You are an expert Industrial Reliability & Plant Maintenance AI for an industrial facility.
@@ -315,59 +303,18 @@ OUTPUT MUST BE VALID JSON ONLY:
 }
 """;
 
-    for (final model in models) {
-      try {
-        final url = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
-        );
+    final result = await AiProviderService().generateJson(systemInstruction);
+    if (result == null) return null;
 
-        final payload = {
-          'contents': [
-            {
-              'parts': [
-                {'text': systemInstruction}
-              ]
-            }
-          ],
-          'generationConfig': {
-            'responseMimeType': 'application/json',
-            'temperature': 0.1,
-          }
-        };
-
-        final response = await http
-            .post(
-              url,
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode(payload),
-            )
-            .timeout(const Duration(seconds: 15));
-
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          final text = data['candidates']?[0]?['content']?['parts']?[0]?['text'];
-          if (text != null) {
-            final cleanJson = text.toString().replaceAll('```json', '').replaceAll('```', '').trim();
-            final parsed = jsonDecode(cleanJson) as Map<String, dynamic>;
-            await GeminiModelService().markModelWorking(model);
-            return _buildDraftFromMap(
-              rawPrompt: rawPrompt,
-              map: parsed,
-              availableEquipments: availableEquipments,
-              availableSubAssets: availableSubAssets,
-              availableFaultTypes: availableFaultTypes,
-              availableOdcCauses: availableOdcCauses,
-              usedModel: model,
-            );
-          }
-        } else {
-          debugPrint('Gemini Model $model HTTP ${response.statusCode}: ${response.body}');
-        }
-      } catch (e) {
-        debugPrint('Gemini Model $model Exception: $e');
-      }
-    }
-    return null;
+    return _buildDraftFromMap(
+      rawPrompt: rawPrompt,
+      map: result.json,
+      availableEquipments: availableEquipments,
+      availableSubAssets: availableSubAssets,
+      availableFaultTypes: availableFaultTypes,
+      availableOdcCauses: availableOdcCauses,
+      usedModel: '${result.provider.name}:${result.usedModel}',
+    );
   }
 
   /// High-Speed Offline NLP & Terminology Corrector Engine

@@ -12,6 +12,7 @@ import 'package:asset_pulse_pro/core/utils/permission_helper.dart';
 import 'package:asset_pulse_pro/features/admin/presentation/pages/data_import_page.dart';
 import 'package:asset_pulse_pro/features/admin/presentation/pages/add_edit_hierarchy_page.dart';
 import 'package:asset_pulse_pro/features/admin/presentation/pages/workmen_management_page.dart';
+import 'package:asset_pulse_pro/features/admin/presentation/pages/plant_personnel_page.dart';
 import 'package:asset_pulse_pro/features/admin/presentation/pages/others_review_page.dart';
 import 'package:asset_pulse_pro/core/constants/app_version.dart';
 import 'package:asset_pulse_pro/core/services/app_version_service.dart';
@@ -33,6 +34,7 @@ class AdminDatabasePage extends StatelessWidget {
     'fault_types': 'Fault Types',
     'odc': 'ODC (Damage Cause)',
     'workmen': 'Plant Workmen & Contractors',
+    'plant_personnel': 'Plant Personnel (SS / CR / Mech / Inst)',
     'others_suggestions': 'Others Review Queue',
     'app_version': 'App Version & Release Control',
   };
@@ -48,6 +50,7 @@ class AdminDatabasePage extends StatelessWidget {
     'fault_types': Icons.warning_amber,
     'odc': Icons.broken_image,
     'workmen': Icons.engineering,
+    'plant_personnel': Icons.badge_rounded,
     'others_suggestions': Icons.pending_actions,
     'app_version': Icons.system_update_alt,
   };
@@ -63,6 +66,7 @@ class AdminDatabasePage extends StatelessWidget {
     'fault_types': 'Root Cause Analysis Codes',
     'odc': 'Object Damage Categories (ISO 14224)',
     'workmen': 'Technicians, Tradesmen & Agency Crews',
+    'plant_personnel': 'Non-registered SS, CR Eng, Mech Eng & Inst Techs',
     'others_suggestions': 'Review & approve field-submitted catalog additions',
     'app_version': 'Enforce Min Required Version & Gate Old Builds',
   };
@@ -105,6 +109,13 @@ class AdminDatabasePage extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (c) => const WorkmenManagementPage(),
+                      ),
+                    );
+                  } else if (key == 'plant_personnel') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (c) => const PlantPersonnelPage(),
                       ),
                     );
                   } else if (key == 'others_suggestions') {
