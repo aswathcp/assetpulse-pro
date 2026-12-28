@@ -177,12 +177,13 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 26+ (Swift 6.2 for firebase-ios-sdk 13.x)
+      - name: Select latest Xcode 26+ (Swift 6.2 for firebase-ios-sdk 13.x)
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | head -n 1)
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$XCODE_APP" ]; then
             echo "Using $XCODE_APP"
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+            echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
           fi
           xcodebuild -version
           swift --version
@@ -192,7 +193,8 @@ jobs:
           cache: true
       - run: flutter config --enable-macos-desktop
       - run: flutter pub get
-      - run: flutter build macos --release
+      - name: Build macOS Release
+        run: flutter build macos --release
       - name: Package macOS Universal Build (x86_64 + arm64)
         run: |
           cd build/macos/Build/Products/Release
@@ -209,12 +211,13 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 26+ (Swift 6.2 for firebase-ios-sdk 13.x)
+      - name: Select latest Xcode 26+ (Swift 6.2 for firebase-ios-sdk 13.x)
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | head -n 1)
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$XCODE_APP" ]; then
             echo "Using $XCODE_APP"
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+            echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
           fi
           xcodebuild -version
           swift --version
@@ -223,7 +226,8 @@ jobs:
           channel: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
+      - name: Build iOS Release (unsigned)
+        run: flutter build ios --release --no-codesign
       - name: Package unsigned iOS archive
         run: |
           mkdir -p Payload
